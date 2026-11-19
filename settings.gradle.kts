@@ -1,17 +1,18 @@
 import org.jetbrains.intellij.platform.gradle.extensions.intellijPlatform
 
-rootProject.name = "IntelliJ Platform Plugin Template"
+rootProject.name = "review-tour-intellij"
 
 pluginManagement {
     plugins {
         id("org.jetbrains.kotlin.jvm") version "2.4.21"
+        id("org.jetbrains.kotlin.plugin.serialization") version "2.4.21"
         id("org.jetbrains.changelog") version "2.5.0"
     }
 }
 
 plugins {
     id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
-    id("org.jetbrains.intellij.platform.settings") version "2.19.0"
+    id("org.jetbrains.intellij.platform.settings") version "2.20.1"
 }
 
 @Suppress("UnstableApiUsage")
@@ -20,7 +21,7 @@ dependencyResolutionManagement {
     repositories {
         mavenCentral()
 
-        // IntelliJ Platform Gradle Plugin Repositories Extension - read more: https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-repositories-extension.html
+        // IntelliJ Platform Gradle Plugin Repositories Extension - https://plugins.jetbrains.com/docs/intellij/tools-intellij-platform-gradle-plugin-repositories-extension.html
         intellijPlatform {
             defaultRepositories()
         }
