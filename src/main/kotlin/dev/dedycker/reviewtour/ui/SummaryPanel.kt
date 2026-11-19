@@ -16,6 +16,8 @@ import dev.dedycker.reviewtour.ReviewTourService
 import dev.dedycker.reviewtour.ScopeLabels
 import dev.dedycker.reviewtour.core.ReviewItem
 import dev.dedycker.reviewtour.core.ReviewSession
+import dev.dedycker.reviewtour.core.CommitRules
+import dev.dedycker.reviewtour.editor.CommitHelper
 import dev.dedycker.reviewtour.editor.EditTracker
 import dev.dedycker.reviewtour.storage.LoadedTour
 import java.awt.BorderLayout
@@ -52,6 +54,14 @@ class SummaryPanel(
             button(message("action.sendRemarks", unsent)) { claude.sendRemarks(tracker.ownEditsDiff()) }
                 .enabled(unsent > 0 && claude.running == null)
                 .comment(if (unsent > 0) message("summary.sendRemarks.comment") else null)
+            when (CommitHelper.availability(project)) {
+                CommitRules.Availability.HIDDEN -> Unit
+                CommitRules.Availability.NOT_ALL_REVIEWED -> button(message("action.commit")) {}
+                    .enabled(false)
+                    .applyToComponent { toolTipText = message("commit.disabled.notReviewed") }
+                CommitRules.Availability.ENABLED -> button(message("action.commit")) { CommitHelper.commit(project) }
+                    .applyToComponent { toolTipText = message("commit.tooltip") }
+            }
             button(message("action.backToSteps")) { session.goTo(0) }
             button(message("action.closeReview")) { service.closeReview() }
         }.topGap(TopGap.MEDIUM)

@@ -54,6 +54,7 @@
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt D"/>
             </action>
             <action id="ReviewTour.RevertStep" class="dev.dedycker.reviewtour.actions.RevertStepAction"/>
+            <action id="ReviewTour.CommitReviewed" class="dev.dedycker.reviewtour.actions.CommitReviewedAction"/>
             <action id="ReviewTour.AskClaude" class="dev.dedycker.reviewtour.actions.AskClaudeAction">
                 <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt Q"/>
             </action>

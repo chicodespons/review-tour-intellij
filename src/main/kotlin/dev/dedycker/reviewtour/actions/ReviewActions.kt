@@ -9,6 +9,8 @@ import dev.dedycker.reviewtour.ReviewTourService
 import dev.dedycker.reviewtour.core.ReviewItem
 import dev.dedycker.reviewtour.core.ReviewSession
 import dev.dedycker.reviewtour.core.StepKind
+import dev.dedycker.reviewtour.core.CommitRules
+import dev.dedycker.reviewtour.editor.CommitHelper
 import dev.dedycker.reviewtour.editor.RevertService
 import dev.dedycker.reviewtour.ui.ReviewTourPanel
 
@@ -82,6 +84,18 @@ class RevertStepAction : ReviewAction() {
         val step = (session.current as? ReviewItem.StepItem)?.step ?: return
         RevertService.getInstance(project).revert(step.id)
     }
+}
+
+/** FR-19: open IntelliJ's commit with the reviewed files and the suggested message (no push, no PR). */
+class CommitReviewedAction : ReviewAction() {
+    override fun update(e: AnActionEvent) {
+        val project = e.project
+        val available = project?.let { CommitHelper.availability(it) } ?: CommitRules.Availability.HIDDEN
+        e.presentation.isVisible = available != CommitRules.Availability.HIDDEN
+        e.presentation.isEnabled = available == CommitRules.Availability.ENABLED
+    }
+
+    override fun perform(project: Project, session: ReviewSession) = CommitHelper.commit(project)
 }
 
 /** Ctrl+Alt+D: IntelliJ's side-by-side diff for the current item. */
