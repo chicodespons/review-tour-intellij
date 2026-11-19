@@ -1,0 +1,103 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Review tour",
+  "description": "An ordered walk through a code change along the execution flow. Schema version 1.",
+  "type": "object",
+  "required": ["schemaVersion", "id", "title", "createdAt", "repository", "scope", "flows"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{4}-[a-z0-9]+(-[a-z0-9]+)*$",
+      "description": "<UTC YYYY-MM-DDTHHMM>-<kebab-title>; also the file name without .json"
+    },
+    "title": { "type": "string", "minLength": 1 },
+    "createdAt": { "type": "string", "format": "date-time", "description": "ISO-8601 UTC, e.g. 2026-11-18T14:02:11Z" },
+    "generator": {
+      "type": "object",
+      "required": ["agent"],
+      "properties": {
+        "agent": { "type": "string", "minLength": 1 },
+        "version": { "type": "string" },
+        "sessionId": { "type": "string" }
+      }
+    },
+    "repository": {
+      "type": "object",
+      "required": ["root"],
+      "properties": {
+        "root": { "type": "string", "minLength": 1, "description": "Absolute path of the repository root" },
+        "branch": { "type": "string" }
+      }
+    },
+    "scope": { "$ref": "#/$defs/scope" },
+    "flows": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/flow" } }
+  },
+  "$defs": {
+    "sha": { "type": "string", "pattern": "^[0-9a-f]{7,64}$" },
+    "scope": {
+      "type": "object",
+      "required": ["type", "base", "head"],
+      "properties": {
+        "type": { "enum": ["uncommitted", "staged", "commit", "range", "branch", "snapshot"] },
+        "base": { "$ref": "#/$defs/sha" },
+        "head": { "anyOf": [{ "$ref": "#/$defs/sha" }, { "enum": ["WORKTREE", "INDEX"] }] },
+        "baseBranch": { "type": "string", "minLength": 1 },
+        "includeUncommitted": { "type": "boolean" },
+        "parentTourId": { "type": "string", "minLength": 1 }
+      },
+      "allOf": [
+        { "if": { "properties": { "type": { "const": "uncommitted" } } }, "then": { "properties": { "head": { "const": "WORKTREE" } } } },
+        { "if": { "properties": { "type": { "const": "staged" } } }, "then": { "properties": { "head": { "const": "INDEX" } } } },
+        { "if": { "properties": { "type": { "enum": ["commit", "range"] } } }, "then": { "properties": { "head": { "$ref": "#/$defs/sha" } } } },
+        { "if": { "properties": { "type": { "const": "branch" } } }, "then": { "required": ["baseBranch"] } },
+        {
+          "if": { "properties": { "type": { "const": "snapshot" } } },
+          "then": { "required": ["parentTourId"], "properties": { "head": { "const": "WORKTREE" } } }
+        }
+      ]
+    },
+    "flow": {
+      "type": "object",
+      "required": ["id", "title", "steps"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "entry": { "type": "string", "description": "Entry point of the flow, e.g. POST /orders" },
+        "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["id", "kind", "title", "file", "range", "anchor"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "description": "Unique across the whole tour" },
+        "kind": { "enum": ["change", "context"] },
+        "title": { "type": "string", "minLength": 1 },
+        "file": {
+          "type": "string",
+          "pattern": "^(?![A-Za-z]:)(?!/)(?!.*\\\\)(?!(.*/)?\\.\\.(/|$)).+$",
+          "description": "Repository-relative path with / separators, in the after version"
+        },
+        "range": {
+          "type": "object",
+          "required": ["start", "end"],
+          "properties": {
+            "start": { "type": "integer", "minimum": 1 },
+            "end": { "type": "integer", "minimum": 1 }
+          },
+          "description": "1-based inclusive line range in the after version"
+        },
+        "anchor": { "type": "string", "minLength": 1, "description": "Exact text of one line inside the range, unique in the file" },
+        "explanation": { "type": "string", "minLength": 1 },
+        "what": { "type": "string", "minLength": 1 },
+        "why": { "type": "string", "minLength": 1 },
+        "before": { "type": "string" }
+      },
+      "allOf": [
+        { "if": { "properties": { "kind": { "const": "change" } } }, "then": { "required": ["what", "why"] } },
+        { "if": { "properties": { "kind": { "const": "context" } } }, "then": { "required": ["explanation"] } }
+      ]
+    }
+  }
+}
