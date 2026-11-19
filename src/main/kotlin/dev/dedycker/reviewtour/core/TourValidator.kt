@@ -19,7 +19,11 @@ fun interface AfterContentProvider {
  */
 class TourValidator(private val afterContent: AfterContentProvider) {
 
-    fun validate(tour: Tour): List<ValidationError> {
+    /**
+     * @param checkContent also check files, ranges and anchors against the after content. Off when resuming
+     *   a review, where a file may legitimately have disappeared since the tour was made.
+     */
+    fun validate(tour: Tour, checkContent: Boolean = true): List<ValidationError> {
         val errors = mutableListOf<ValidationError>()
         val err = { path: String, message: String -> errors += ValidationError(path, message) }
 
@@ -47,7 +51,7 @@ class TourValidator(private val afterContent: AfterContentProvider) {
             if (flow.title.isBlank()) err("$fp.title", "must not be blank")
             if (flow.steps.isEmpty()) err("$fp.steps", "must contain at least one step")
             flow.steps.forEachIndexed { si, step ->
-                validateStep(step, "$fp.steps[$si]", stepIds, contentCache, err)
+                validateStep(step, "$fp.steps[$si]", stepIds, contentCache.takeIf { checkContent }, err)
             }
         }
         return errors
@@ -79,7 +83,7 @@ class TourValidator(private val afterContent: AfterContentProvider) {
         step: Step,
         p: String,
         stepIds: MutableSet<String>,
-        contentCache: MutableMap<String, List<String>?>,
+        contentCache: MutableMap<String, List<String>?>?,
         err: (String, String) -> Unit,
     ) {
         when {
@@ -114,6 +118,7 @@ class TourValidator(private val afterContent: AfterContentProvider) {
             err("$p.file", "must be a repository-relative path with '/' separators: '${step.file}'")
             return
         }
+        if (contentCache == null) return
         val lines = contentCache.getOrPut(step.file) { afterContent.lines(step.file) }
         if (lines == null) {
             err("$p.file", "file not found in the after version: '${step.file}'")

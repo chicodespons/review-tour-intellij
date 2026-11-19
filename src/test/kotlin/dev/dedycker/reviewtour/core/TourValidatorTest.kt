@@ -38,6 +38,12 @@ class TourValidatorTest {
     }
 
     @Test
+    fun `structural validation skips content checks`() {
+        val tour = TestTours.pizzaTour().mapStep("s3") { it.copy(file = "src/Gone.kt", what = null) }
+        assertEquals(listOf("$.flows[0].steps[1].what"), validator.validate(tour, checkContent = false).map { it.path })
+    }
+
+    @Test
     fun `collects several errors at once`() {
         val tour = TestTours.pizzaTour()
             .copy(schemaVersion = 2)

@@ -75,8 +75,10 @@ Order the steps of each flow in execution order, from the entry point to the end
 
 ## 4. Write the tour file
 
-Write `.claude/review-tours/<id>.json` (relative to the repository root), valid against
-`.claude/review-tours/schema.json`. Read the schema if it exists.
+Write `.claude/review-tours/<id>.json` relative to the current working directory (the project folder
+Claude Code runs in, which can be a subfolder of the repository), valid against
+`.claude/review-tours/schema.json` in the same folder. Read the schema if it exists. Paths inside the tour
+(`file`) stay relative to the repository root.
 
 - `id`: `<UTC date and time as YYYY-MM-DDTHHMM>-<short-kebab-title>`, e.g. `2026-11-18T1402-pizza-order`.
   Use `date -u +%Y-%m-%dT%H%M` for the time.

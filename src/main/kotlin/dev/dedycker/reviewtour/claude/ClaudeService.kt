@@ -1,0 +1,322 @@
+package dev.dedycker.reviewtour.claude
+
+import com.intellij.notification.NotificationGroupManager
+import com.intellij.notification.NotificationType
+import com.intellij.openapi.application.EDT
+import com.intellij.openapi.components.Service
+import com.intellij.openapi.components.service
+import com.intellij.openapi.diagnostic.thisLogger
+import com.intellij.openapi.project.Project
+import com.intellij.platform.ide.progress.withBackgroundProgress
+import dev.dedycker.reviewtour.ReviewTourBundle.message
+import dev.dedycker.reviewtour.ReviewTourService
+import dev.dedycker.reviewtour.core.Question
+import dev.dedycker.reviewtour.core.ReviewItem
+import dev.dedycker.reviewtour.core.ReviewSession
+import dev.dedycker.reviewtour.core.TextLines
+import dev.dedycker.reviewtour.git.GitDiffService
+import dev.dedycker.reviewtour.git.GitExcludeService
+import dev.dedycker.reviewtour.git.GitRunner
+import dev.dedycker.reviewtour.git.ScopeRequest
+import dev.dedycker.reviewtour.git.ScopeResolutionException
+import dev.dedycker.reviewtour.git.ScopeResolver
+import dev.dedycker.reviewtour.git.SnapshotService
+import dev.dedycker.reviewtour.settings.ReviewTourSettings
+import dev.dedycker.reviewtour.storage.LoadResult
+import dev.dedycker.reviewtour.storage.TourFileWatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.nio.file.Files
+import java.nio.file.Path
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+import kotlin.io.path.getLastModifiedTime
+
+/**
+ * The three headless Claude runs (technical analysis §4.2, §9): generate a tour, ask a question about a
+ * step, send remarks and review the fixes. One run at a time; its progress and errors are shown in the
+ * tool window. Reacts only to files Claude writes; never parses free text to find code.
+ */
+@Service(Service.Level.PROJECT)
+class ClaudeService(private val project: Project, private val cs: CoroutineScope) {
+
+    enum class Kind { GENERATE, ASK, REMARKS }
+
+    data class Running(val kind: Kind, val progress: String, val job: Job)
+
+    /** A failed run with what the user can do about it. */
+    data class RunError(val message: String, val sessionId: String?, val retry: (() -> Unit)?)
+
+    /** The Start screen's scope form, kept across re-renders. */
+    class GenerateForm {
+        var choice: ScopeChoice = ScopeChoice.UNCOMMITTED
+        var commit: String = "HEAD"
+        var rangeFirst: String = ""
+        var rangeLast: String = "HEAD"
+        var baseBranch: String = "main"
+        var includeUncommitted: Boolean = false
+    }
+
+    enum class ScopeChoice { UNCOMMITTED, STAGED, COMMIT, RANGE, BRANCH }
+
+    @Volatile var running: Running? = null
+        private set
+
+    @Volatile var lastError: RunError? = null
+        private set
+
+    val form = GenerateForm()
+
+    private val service get() = ReviewTourService.getInstance(project)
+    private val settings get() = ReviewTourSettings.getInstance()
+
+    /** The claude executable, or `null` when it can't be found (blocking file checks). */
+    fun claudePath(): Path? = ClaudeLocator().locate(settings.state.claudePath)
+
+    fun dismissError() {
+        lastError = null
+        service.publish()
+    }
+
+    fun cancel() {
+        running?.job?.cancel()
+    }
+
+    // ---- generate ----------------------------------------------------------------------------------
+
+    fun generate(request: ScopeRequest) {
+        launchRun(Kind.GENERATE, message("claude.progress.generate"), retry = { generate(request) }) { runner, git ->
+            val argument = withContext(Dispatchers.IO) { resolveArgument(ScopeResolver(git), request) }
+            withContext(Dispatchers.IO) { installSkill(git) }
+            val started = Instant.now()
+            val result = runner.run(ClaudeCliRunner.GENERATE_ARGS, Prompts.reviewTourCommand(argument), ::onEvent)
+            if (result.failed) throw RunFailure(result)
+            openGeneratedTour(runner, result, started)
+        }
+    }
+
+    /** *Regenerate tour* for an invalid tour: send the errors back to the generating session, else start over. */
+    fun regenerate(failure: LoadResult.Failed) {
+        val tour = (runCatching { service.repository.readTour(failure.file) }.getOrNull() as? dev.dedycker.reviewtour.core.DecodeResult.Ok)?.value
+        val sessionId = tour?.generator?.sessionId
+        if (sessionId == null) {
+            generate(ScopeRequest.Uncommitted)
+            return
+        }
+        launchRun(Kind.GENERATE, message("claude.progress.generate"), retry = { regenerate(failure) }) { runner, _ ->
+            val started = Instant.now()
+            val result = runner.run(
+                ClaudeCliRunner.continueArgs(sessionId, ClaudeCliRunner.TOUR_TOOLS),
+                Prompts.fixTourPrompt(relative(failure.file), failure.details.ifEmpty { listOf(failure.message) }),
+                ::onEvent,
+            )
+            if (result.failed) throw RunFailure(result)
+            openGeneratedTour(runner, result, started, retryInvalid = false)
+        }
+    }
+
+    private suspend fun openGeneratedTour(runner: ClaudeCliRunner, result: ClaudeRunResult, started: Instant, retryInvalid: Boolean = true) {
+        val file = withContext(Dispatchers.IO) { findTour(result.result?.result, started) }
+            ?: throw RunFailure(result, message("claude.error.noTour"))
+        service.refreshFiles(file)
+        val opened = withContext(Dispatchers.EDT) { service.openAndAwait(file) }
+        if (retryInvalid && opened is LoadResult.Failed && opened.reason == LoadResult.Reason.INVALID && result.sessionId != null) {
+            // Technical analysis §11: send the validation errors back to Claude once, automatically.
+            setProgress(message("claude.progress.fixingTour"))
+            val again = runner.run(
+                ClaudeCliRunner.continueArgs(result.sessionId, ClaudeCliRunner.TOUR_TOOLS),
+                Prompts.fixTourPrompt(relative(opened.file), opened.details.ifEmpty { listOf(opened.message) }),
+                ::onEvent,
+            )
+            if (again.failed) throw RunFailure(again)
+            openGeneratedTour(runner, again, started, retryInvalid = false)
+        }
+    }
+
+    // ---- ask ---------------------------------------------------------------------------------------
+
+    fun ask(stepId: String, question: String) {
+        val session = service.session ?: return
+        val loaded = service.loaded ?: return
+        val step = session.tour.step(stepId) ?: return
+        val index = session.addQuestion(stepId, Question(question.trim()))
+        launchRun(Kind.ASK, message("claude.progress.ask"), retry = null) { runner, git ->
+            val range = session.currentRange(step)
+            val diff = withContext(Dispatchers.IO) {
+                val diffs = GitDiffService(git)
+                val hunks = session.hunksOf(step)
+                if (hunks.isEmpty()) null
+                else Prompts.diffText(
+                    step.file, hunks,
+                    diffs.content(loaded.revisions.before, hunks.first().oldFile)?.let(TextLines::split).orEmpty(),
+                    diffs.content(loaded.revisions.after, step.file)?.let(TextLines::split).orEmpty(),
+                )
+            }
+            val prompt = Prompts.askPrompt(step, range, diff, question)
+            val generation = session.state.generationSessionId
+            var result = runner.run(ClaudeCliRunner.askArgs(generation), prompt, ::onEvent)
+            if (result.failed && !result.cancelled && generation != null) {
+                // Session missing or expired: fall back to a new session with the step context.
+                result = runner.run(ClaudeCliRunner.askArgs(null), prompt, ::onEvent)
+            }
+            val answer = if (result.failed) "⚠ " + result.errorMessage() else result.result?.result.orEmpty().trim()
+            withContext(Dispatchers.EDT) {
+                if (service.session === session) session.answerQuestion(stepId, index, answer, result.sessionId)
+            }
+        }
+    }
+
+    // ---- send remarks ------------------------------------------------------------------------------
+
+    fun sendRemarks() {
+        val session = service.session ?: return
+        val tour = session.tour
+        val remarks = session.unsentRemarks()
+        if (remarks.isEmpty()) return
+        val numbers = session.items.filterIsInstance<ReviewItem.StepItem>().associate { it.step.id to it.number }
+        val contexts = remarks.map { (step, remark) -> Prompts.RemarkContext(numbers.getValue(step.id), step, session.currentRange(step), remark) }
+
+        launchRun(Kind.REMARKS, message("claude.progress.remarks"), retry = { sendRemarks() }) { runner, git ->
+            withContext(Dispatchers.EDT) { service.flush() }
+            setProgress(message("claude.progress.snapshot"))
+            val snapshot = withContext(Dispatchers.IO) { SnapshotService(git).createSnapshot("Review Tour snapshot before fixes for ${tour.id}") }
+
+            setProgress(message("claude.progress.remarks"))
+            val fix = runner.run(
+                ClaudeCliRunner.remarksArgs(session.state.generationSessionId, settings.buildCommandList),
+                Prompts.remarksPrompt(contexts, ownEditsDiff = null),
+                ::onEvent,
+            )
+            if (fix.failed) throw RunFailure(fix)
+            val sentAt = Instant.now().truncatedTo(ChronoUnit.SECONDS).toString()
+            withContext(Dispatchers.EDT) { if (service.session === session) session.markRemarksSent(sentAt, null) }
+            fix.result?.result?.takeIf { it.isNotBlank() }?.let(::notifyReply)
+
+            setProgress(message("claude.progress.fixTour"))
+            val started = Instant.now()
+            val fixSession = fix.sessionId ?: throw RunFailure(fix, message("claude.error.noSession"))
+            val tourRun = runner.run(
+                ClaudeCliRunner.continueArgs(fixSession, ClaudeCliRunner.TOUR_TOOLS),
+                Prompts.reviewTourCommand(Prompts.ScopeArgument.Snapshot(snapshot, tour.id)),
+                ::onEvent,
+            )
+            if (tourRun.failed) throw RunFailure(tourRun)
+            val file = withContext(Dispatchers.IO) { findTour(tourRun.result?.result, started) }
+                ?: throw RunFailure(tourRun, message("claude.error.noTour"))
+            val fixTourId = file.fileName.toString().removeSuffix(".json")
+            withContext(Dispatchers.EDT) { if (service.session === session) session.markRemarksSent(sentAt, fixTourId) }
+            service.refreshFiles(file)
+            withContext(Dispatchers.EDT) { service.openAndAwait(file) }
+        }
+    }
+
+    private fun notifyReply(reply: String) {
+        NotificationGroupManager.getInstance().getNotificationGroup(TourFileWatcher.NOTIFICATION_GROUP)
+            .createNotification(message("claude.reply.title"), reply.replace("\n", "<br>"), NotificationType.INFORMATION)
+            .notify(project)
+    }
+
+    // ---- running -----------------------------------------------------------------------------------
+
+    private class RunFailure(val result: ClaudeRunResult?, override val message: String = result?.errorMessage() ?: "") : Exception(message)
+
+    private fun launchRun(kind: Kind, title: String, retry: (() -> Unit)?, block: suspend (ClaudeCliRunner, GitRunner) -> Unit) {
+        if (running != null) return
+        lastError = null
+        val job = cs.launch(Dispatchers.EDT, start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            var sessionId: String? = null
+            try {
+                val (claude, git) = withContext(Dispatchers.IO) { claudePath() to service.git() }
+                if (claude == null) throw RunFailure(null, message("claude.error.notFound"))
+                if (git == null) throw RunFailure(null, message("error.noGit"))
+                TourFileWatcher.suppress(project, true)
+                withBackgroundProgress(project, title) {
+                    block(ClaudeCliRunner(claude, service.projectRoot), git)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: RunFailure) {
+                sessionId = e.result?.sessionId
+                lastError = RunError(e.message, sessionId, retry)
+            } catch (e: ScopeResolutionException) {
+                lastError = RunError(e.message ?: "", null, null)
+            } catch (e: Exception) {
+                thisLogger().warn("Claude run failed", e)
+                lastError = RunError(e.message ?: e.javaClass.simpleName, null, retry)
+            } finally {
+                TourFileWatcher.suppress(project, false)
+                running = null
+                service.publish()
+            }
+        }
+        running = Running(kind, title, job)
+        service.publish()
+        job.start()
+    }
+
+    private suspend fun setProgress(text: String) {
+        val current = running ?: return
+        running = current.copy(progress = text)
+        withContext(Dispatchers.EDT) { service.publish() }
+    }
+
+    private fun onEvent(event: ClaudeEvent) {
+        if (event is ClaudeEvent.Progress) {
+            val current = running ?: return
+            running = current.copy(progress = message("claude.progress.event", event.text))
+            cs.launch(Dispatchers.EDT) { service.publish() }
+        }
+    }
+
+    // ---- helpers -----------------------------------------------------------------------------------
+
+    private fun resolveArgument(resolver: ScopeResolver, request: ScopeRequest): Prompts.ScopeArgument {
+        fun sha(rev: String) = resolver.resolveCommit(rev.trim()) ?: throw ScopeResolutionException(message("claude.error.badRevision", rev))
+        return when (request) {
+            ScopeRequest.Uncommitted -> Prompts.ScopeArgument.Uncommitted
+            ScopeRequest.Staged -> Prompts.ScopeArgument.Staged
+            is ScopeRequest.Commit -> Prompts.ScopeArgument.Commit(sha(request.rev))
+            is ScopeRequest.Range -> {
+                resolver.resolve(request) // validates order
+                Prompts.ScopeArgument.Range(sha(request.first), sha(request.last))
+            }
+            is ScopeRequest.Branch -> {
+                sha(request.baseBranch)
+                Prompts.ScopeArgument.Branch(request.baseBranch.trim(), request.includeUncommitted)
+            }
+            is ScopeRequest.Snapshot -> Prompts.ScopeArgument.Snapshot(sha(request.snapshotSha), request.parentTourId)
+        }
+    }
+
+    private fun installSkill(git: GitRunner) {
+        val options = settings.state
+        val result = SkillInstaller(service.projectRoot, git.root, GitExcludeService.forRepository(git))
+            .install(options.skillLocation, options.shareTours)
+        service.refreshFiles(result.skillFile, result.schemaFile)
+    }
+
+    /** The tour Claude wrote: the path in its reply, else the newest tour file written since [started]. */
+    private fun findTour(reply: String?, started: Instant): Path? {
+        Prompts.tourPathFromReply(reply)?.let { relative ->
+            val file = service.projectRoot.resolve(relative).normalize()
+            if (Files.isRegularFile(file)) return file
+        }
+        val dir = service.repository.toursDir
+        if (!Files.isDirectory(dir)) return null
+        return Files.list(dir).use { files ->
+            files.filter { service.repository.isTourFile(it) && it.getLastModifiedTime().toInstant() >= started.minusSeconds(2) }
+                .max(compareBy { it.getLastModifiedTime() }).orElse(null)
+        }
+    }
+
+    private fun relative(file: Path): String =
+        runCatching { service.projectRoot.relativize(file).joinToString("/") }.getOrDefault(file.toString())
+
+    companion object {
+        fun getInstance(project: Project): ClaudeService = project.service()
+    }
+}

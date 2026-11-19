@@ -7,7 +7,11 @@ package dev.dedycker.reviewtour.core
  * - a pattern ending in `/` matches everything below that directory, at any depth unless anchored (`out/`);
  * - `*` matches within one path segment, `**` across segments, `?` one character.
  */
-class IgnorePatterns(patterns: List<String>) {
+class IgnorePatterns(val patterns: List<String>) {
+
+    /** These patterns plus [extra]. */
+    operator fun plus(extra: List<String>): IgnorePatterns = IgnorePatterns(patterns + extra)
+
     private val matchers: List<Pair<Boolean, Regex>> = patterns
         .map { it.trim() }
         .filter { it.isNotEmpty() && !it.startsWith('#') }
@@ -32,6 +36,9 @@ class IgnorePatterns(patterns: List<String>) {
         val DEFAULT_PATTERNS = listOf("*.lock", "package-lock.json", "build/**", "dist/**", "*.min.*")
         val DEFAULT = IgnorePatterns(DEFAULT_PATTERNS)
         val NONE = IgnorePatterns(emptyList())
+
+        /** Files the plugin itself writes; never part of a review, wherever the project sits in the repo. */
+        val PLUGIN_FILES = listOf("**/.claude/review-tours/**", "**/.claude/skills/review-tour/**")
 
         private fun globToRegex(glob: String): Regex {
             val sb = StringBuilder()

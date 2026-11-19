@@ -17,5 +17,45 @@
     <resource-bundle>messages.ReviewTourBundle</resource-bundle>
 
     <extensions defaultExtensionNs="com.intellij">
+        <toolWindow id="Review Tour" anchor="right" icon="/icons/reviewTour.svg"
+                    factoryClass="dev.dedycker.reviewtour.ui.ReviewTourToolWindowFactory"/>
+        <notificationGroup id="Review Tour" displayType="BALLOON" key="plugin.name"/>
+        <applicationConfigurable parentId="tools" id="dev.dedycker.reviewtour.settings"
+                                 instance="dev.dedycker.reviewtour.settings.ReviewTourConfigurable"
+                                 key="settings.title"/>
+        <actionPromoter implementation="dev.dedycker.reviewtour.actions.ReviewTourActionPromoter"/>
+        <postStartupActivity implementation="dev.dedycker.reviewtour.storage.TourCleanupActivity"/>
     </extensions>
+
+    <projectListeners>
+        <listener class="dev.dedycker.reviewtour.storage.TourFileWatcher"
+                  topic="com.intellij.openapi.vfs.newvfs.BulkFileListener"/>
+        <listener class="dev.dedycker.reviewtour.editor.TourNavigatorListener"
+                  topic="dev.dedycker.reviewtour.ReviewTourListener"/>
+    </projectListeners>
+
+    <actions resource-bundle="messages.ReviewTourBundle">
+        <group id="ReviewTour.Actions">
+            <action id="ReviewTour.NextStep" class="dev.dedycker.reviewtour.actions.NextStepAction">
+                <keyboard-shortcut keymap="$default" first-keystroke="alt DOWN"/>
+            </action>
+            <action id="ReviewTour.PrevStep" class="dev.dedycker.reviewtour.actions.PrevStepAction">
+                <keyboard-shortcut keymap="$default" first-keystroke="alt UP"/>
+            </action>
+            <action id="ReviewTour.MarkReviewed" class="dev.dedycker.reviewtour.actions.MarkReviewedAction">
+                <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt ENTER"/>
+            </action>
+            <action id="ReviewTour.AddRemark" class="dev.dedycker.reviewtour.actions.AddRemarkAction">
+                <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt M"/>
+            </action>
+            <action id="ReviewTour.ShowSideBySide" class="dev.dedycker.reviewtour.actions.ShowSideBySideAction">
+                <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt D"/>
+            </action>
+            <action id="ReviewTour.AskClaude" class="dev.dedycker.reviewtour.actions.AskClaudeAction">
+                <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt Q"/>
+            </action>
+            <action id="ReviewTour.SendRemarks" class="dev.dedycker.reviewtour.actions.SendRemarksAction"/>
+            <action id="ReviewTour.GenerateTour" class="dev.dedycker.reviewtour.actions.GenerateTourAction"/>
+        </group>
+    </actions>
 </idea-plugin>
