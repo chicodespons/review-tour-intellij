@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "tourId": "2026-11-18T1402-pizza-order",
+  "currentStepId": "s3",
+  "view": "inline",
+  "generationSessionId": "8c1f0b2e-5d7a-4c3e-9b1f-2a6e4d8c0f13",
+  "steps": {
+    "s3": {
+      "status": "reviewed",
+      "rangeHash": "sha256:4b1e",
+      "currentRange": { "start": 42, "end": 50 },
+      "anchorOffset": 5,
+      "editedByUser": true,
+      "reverted": false,
+      "remarks": [
+        { "id": "r1", "type": "change_request", "text": "Take the max toppings from config", "createdAt": "2026-11-18T14:20:03Z" }
+      ],
+      "questions": [
+        { "question": "Why not use a validator annotation?", "answer": "...", "sessionId": "d27a" }
+      ]
+    }
+  },
+  "uncovered": [
+    { "file": "build.gradle.kts", "start": 34, "end": 34, "reviewed": true }
+  ],
+  "remarksSentAt": null,
+  "fixTourId": null
+}

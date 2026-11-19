@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "id": "2026-11-18T1402-pizza-order",
+  "title": "Pizza order flow",
+  "createdAt": "2026-11-18T14:02:11Z",
+  "generator": { "agent": "claude-code", "version": "2.1.300", "sessionId": "8c1f0b2e-5d7a-4c3e-9b1f-2a6e4d8c0f13" },
+  "repository": { "root": "/home/pieter/dev/pizzashop", "branch": "feature/order-validation" },
+  "scope": {
+    "type": "uncommitted",
+    "base": "9f3c2e1a7b",
+    "head": "WORKTREE"
+  },
+  "flows": [
+    {
+      "id": "place-order",
+      "title": "Place a pizza order",
+      "entry": "POST /orders",
+      "steps": [
+        {
+          "id": "s1",
+          "kind": "context",
+          "title": "Order request comes in",
+          "file": "src/main/kotlin/order/OrderController.kt",
+          "range": { "start": 18, "end": 27 },
+          "anchor": "fun create(@RequestBody req: OrderRequest): ResponseEntity<OrderId> {",
+          "explanation": "Entry point of the flow. Maps the request to an Order and calls OrderService.create()."
+        },
+        {
+          "id": "s3",
+          "kind": "change",
+          "title": "Validate the order",
+          "file": "src/main/kotlin/order/OrderService.kt",
+          "range": { "start": 42, "end": 50 },
+          "anchor": "private fun validate(o: Order) {",
+          "what": "Added validate(): checks the pizza size and allows at most 8 toppings.",
+          "why": "Invalid orders reached pricing and failed there with a null price.",
+          "before": "create() saved the order in one line, with no checks before pricing."
+        }
+      ]
+    }
+  ]
+}
