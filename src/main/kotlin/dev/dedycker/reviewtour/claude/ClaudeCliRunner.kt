@@ -45,8 +45,10 @@ class ClaudeCliRunner(
     private val executable: Path,
     private val workDir: Path,
     private val killAfterMillis: Long = 5_000,
-    /** Put before every run's arguments, e.g. `--bare`. */
+    /** Put before every run's arguments, e.g. `--bare` or `--model sonnet`. */
     private val extraArgs: List<String> = emptyList(),
+    /** Called with every finished run (time and cost of the whole operation). */
+    private val onFinished: (ClaudeRunResult) -> Unit = {},
 ) {
 
     suspend fun run(args: List<String>, prompt: String, onEvent: (ClaudeEvent) -> Unit = {}): ClaudeRunResult {
@@ -113,7 +115,7 @@ class ClaudeCliRunner(
             val exit = done.await()
             // `--output-format json` prints one object instead of stream lines
             val finalResult = result ?: StreamJsonParser.parseResult(fullStdout.toString())
-            ClaudeRunResult(exit, finalResult, finalResult?.sessionId ?: sessionId, stderr.toString())
+            ClaudeRunResult(exit, finalResult, finalResult?.sessionId ?: sessionId, stderr.toString()).also(onFinished)
         } catch (e: kotlinx.coroutines.CancellationException) {
             // Soft stop first (may block on Windows while Ctrl+C is delivered), hard kill as a fallback.
             val stopper = CoroutineScope(Dispatchers.IO)

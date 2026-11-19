@@ -86,10 +86,12 @@ class ClaudeCliRunnerTest : BasePlatformTestCase() {
         assertEquals("s2", result.sessionId)
     }
 
-    fun testExtraArgsGoFirst() = runBlocking {
+    fun testExtraArgsGoFirstAndFinishedRunsAreReported() = runBlocking {
         val exe = fakeClaude(listOf(success))
-        ClaudeCliRunner(exe, dir, extraArgs = listOf("--bare")).run(listOf("-p"), "x")
-        assertEquals("--bare -p", Files.readString(dir.resolve("args.txt")).trim())
+        val finished = mutableListOf<ClaudeRunResult>()
+        ClaudeCliRunner(exe, dir, extraArgs = listOf("--bare", "--model", "sonnet")) { finished += it }.run(listOf("-p"), "x")
+        assertEquals("--bare --model sonnet -p", Files.readString(dir.resolve("args.txt")).trim())
+        assertEquals(listOf("sess-1"), finished.map { it.sessionId })
     }
 
     fun testFailuresAreReported() = runBlocking {

@@ -36,8 +36,9 @@ Each layer only calls the one below.
   `Dispatchers.EDT`; VFS reads in `readAction {}`; document changes in write commands.
 - One `AnAction` per user command, registered in `plugin.xml` with default keymap.
 - User-facing strings in `ReviewTourBundle`. All tour/prompt/commit text is English.
-- Claude CLI parsing reads only `type`, `subtype`, `result`, `session_id`, `is_error`,
-  `permission_denials`; ignore unknown fields.
+- Claude CLI parsing relies only on `type`, `subtype`, `result`, `session_id`, `is_error`,
+  `permission_denials`; ignore unknown fields. `total_cost_usd` and `modelUsage` are read best-effort
+  for the run summary (time · cost · model) and may be missing.
 - Tests never call the real `claude`; use a fake `claude` script on PATH.
 
 ## Build & test

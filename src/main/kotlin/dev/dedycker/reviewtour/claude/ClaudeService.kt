@@ -72,6 +72,17 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
     @Volatile var lastError: RunError? = null
         private set
 
+    /** The last finished operation: how long it took and what it cost (shown until dismissed or the next run). */
+    data class Finished(val kind: Kind, val stats: RunStats, val succeeded: Boolean)
+
+    @Volatile var lastFinished: Finished? = null
+        private set
+
+    fun dismissFinished() {
+        lastFinished = null
+        service.publish()
+    }
+
     val form = GenerateForm()
 
     private val service get() = ReviewTourService.getInstance(project)
@@ -266,6 +277,10 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
     private fun launchRun(kind: Kind, title: String, retry: (() -> Unit)?, block: suspend (ClaudeCliRunner, GitRunner) -> Unit) {
         if (running != null) return
         lastError = null
+        lastFinished = null
+        val collector = RunStats.Collector()
+        val startedAt = System.currentTimeMillis()
+        var succeeded = false
         val job = cs.launch(Dispatchers.EDT, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var sessionId: String? = null
             try {
@@ -274,10 +289,11 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
                 val claude = (status as ClaudeStatus.Ready).path
                 if (git == null) throw RunFailure(null, message("error.noGit"))
                 TourFileWatcher.suppress(project, true)
-                val extraArgs = if (settings.state.useBare) listOf("--bare") else emptyList()
+                val runner = ClaudeCliRunner(claude, service.projectRoot, extraArgs = extraArgs()) { collector.add(it.result) }
                 withBackgroundProgress(project, title) {
-                    block(ClaudeCliRunner(claude, service.projectRoot, extraArgs = extraArgs), git)
+                    block(runner, git)
                 }
+                succeeded = true
             } catch (e: Abort) {
                 // The user declined (e.g. the large-change warning); nothing to report.
             } catch (e: CancellationException) {
@@ -292,6 +308,7 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
                 lastError = RunError(e.message ?: e.javaClass.simpleName, null, retry)
             } finally {
                 TourFileWatcher.suppress(project, false)
+                if (collector.runs > 0) lastFinished = Finished(kind, collector.stats(System.currentTimeMillis() - startedAt), succeeded)
                 running = null
                 service.publish()
             }
@@ -299,6 +316,12 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
         running = Running(kind, title, job)
         service.publish()
         job.start()
+    }
+
+    /** Arguments for every run from the settings: `--bare`, `--model`. */
+    private fun extraArgs(): List<String> = buildList {
+        if (settings.state.useBare) add("--bare")
+        settings.state.model?.trim()?.takeIf { it.isNotEmpty() }?.let { add("--model"); add(it) }
     }
 
     private suspend fun setProgress(text: String) {

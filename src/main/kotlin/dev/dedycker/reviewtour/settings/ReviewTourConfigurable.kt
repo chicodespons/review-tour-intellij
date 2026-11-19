@@ -35,6 +35,13 @@ class ReviewTourConfigurable : BoundConfigurable(message("settings.title")) {
                         }
                     }).bindItem({ options.skillLocation }, { options.skillLocation = it ?: SkillLocation.PROJECT })
                 }
+                row(message("settings.model")) {
+                    comboBox(listOf("", "sonnet", "opus", "haiku"), com.intellij.ui.SimpleListCellRenderer.create("") {
+                        if (it.isNullOrEmpty()) message("settings.model.default") else it
+                    }).applyToComponent { isEditable = true }
+                        .bindItem({ options.model.orEmpty() }, { options.model = it?.trim().orEmpty() })
+                        .comment(message("settings.model.comment"))
+                }
                 row(message("settings.warnAboveHunks")) {
                     intTextField(0..100_000).bindIntText({ options.warnAboveHunks }, { options.warnAboveHunks = it })
                         .comment(message("settings.warnAboveHunks.comment"))

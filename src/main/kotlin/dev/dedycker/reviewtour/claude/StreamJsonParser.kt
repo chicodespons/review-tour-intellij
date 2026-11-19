@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -23,13 +24,18 @@ sealed interface ClaudeEvent {
         val sessionId: String?,
         /** Names of tools that were denied, from `permission_denials`. */
         val permissionDenials: List<String>,
+        /** Claude Code's cost estimate at list prices (`total_cost_usd`); informational, may be missing. */
+        val costUsd: Double? = null,
+        /** Models that ran (keys of `modelUsage`); informational, may be empty. */
+        val models: List<String> = emptyList(),
     ) : ClaudeEvent
 }
 
 /**
- * Parses one line of stream-json. Reads only `type`, `subtype`, `result`, `session_id`, `is_error` and
- * `permission_denials` (technical analysis §11), plus best-effort progress; unknown fields and
- * unparseable lines are ignored.
+ * Parses one line of stream-json. Relies only on `type`, `subtype`, `result`, `session_id`, `is_error` and
+ * `permission_denials` (technical analysis §11). `total_cost_usd` and `modelUsage` are read best-effort for
+ * the run summary; when they are missing or change shape, the summary just leaves them out. Unknown
+ * fields and unparseable lines are ignored.
  */
 object StreamJsonParser {
     private val json = Json { ignoreUnknownKeys = true }
@@ -56,6 +62,8 @@ object StreamJsonParser {
         permissionDenials = (obj["permission_denials"] as? JsonArray).orEmpty().mapNotNull { denial ->
             (denial as? JsonObject)?.string("tool_name") ?: runCatching { denial.jsonPrimitive.contentOrNull }.getOrNull()
         },
+        costUsd = obj["total_cost_usd"]?.let { runCatching { it.jsonPrimitive.doubleOrNull }.getOrNull() },
+        models = (obj["modelUsage"] as? JsonObject)?.keys?.toList().orEmpty(),
     )
 
     private fun progress(obj: JsonObject): ClaudeEvent.Progress? = runCatching {
@@ -70,5 +78,5 @@ object StreamJsonParser {
     }.getOrNull()
 
     private fun JsonObject.string(key: String): String? =
-        (this[key] as? JsonElement)?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
+        this[key]?.let { runCatching { it.jsonPrimitive.contentOrNull }.getOrNull() }
 }

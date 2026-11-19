@@ -21,7 +21,7 @@ class StreamJsonParserTest {
             StreamJsonParser.parseLine("""{"type":"assistant","message":{"content":[{"type":"text","text":"\nReading the changed files.\nMore"}]}}"""),
         )
         assertEquals(
-            ClaudeEvent.Result("success", false, ".review-tours/x.json (9 steps)", "abc", emptyList()),
+            ClaudeEvent.Result("success", false, ".review-tours/x.json (9 steps)", "abc", emptyList(), costUsd = 0.4),
             StreamJsonParser.parseLine(
                 """{"type":"result","subtype":"success","is_error":false,"result":".review-tours/x.json (9 steps)","session_id":"abc","total_cost_usd":0.4,"usage":{}}""",
             ),
@@ -54,5 +54,27 @@ class StreamJsonParserTest {
             ClaudeEvent.Result("success", false, "Because …", "s2", emptyList()),
             StreamJsonParser.parseResult("""{"type":"result","subtype":"success","is_error":false,"result":"Because …","session_id":"s2"}"""),
         )
+    }
+
+    /** Shape of a real Claude Code 2.1.328 result (trimmed). */
+    @Test
+    fun `cost and models from a real result`() {
+        val result = StreamJsonParser.parseResult(
+            """{"type":"result","subtype":"success","is_error":false,"duration_api_ms":603,"result":"ok","session_id":"90ac",
+               "total_cost_usd":0.004914000000000001,"usage":{"input_tokens":2,"output_tokens":4},
+               "modelUsage":{"claude-haiku-5-5":{"inputTokens":2,"outputTokens":4,"costUSD":0.004914,"costBasis":"list"}},
+               "permission_denials":[]}""",
+        )!!
+        assertEquals(0.004914, result.costUsd!!, 1e-6)
+        assertEquals(listOf("claude-haiku-5-5"), result.models)
+    }
+
+    @Test
+    fun `odd cost and model fields are ignored`() {
+        val result = StreamJsonParser.parseResult(
+            """{"type":"result","is_error":false,"result":"ok","total_cost_usd":"n/a","modelUsage":[1]}""",
+        )!!
+        assertNull(result.costUsd)
+        assertEquals(emptyList<String>(), result.models)
     }
 }
