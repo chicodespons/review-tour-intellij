@@ -208,7 +208,8 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
 
     // ---- send remarks ------------------------------------------------------------------------------
 
-    fun sendRemarks() {
+    /** [ownEditsDiff]: the reviewer's own edits during the review as a unified diff (sent along, FR-17). */
+    fun sendRemarks(ownEditsDiff: String?) {
         val session = service.session ?: return
         val tour = session.tour
         val remarks = session.unsentRemarks()
@@ -216,7 +217,7 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
         val numbers = session.items.filterIsInstance<ReviewItem.StepItem>().associate { it.step.id to it.number }
         val contexts = remarks.map { (step, remark) -> Prompts.RemarkContext(numbers.getValue(step.id), step, session.currentRange(step), remark) }
 
-        launchRun(Kind.REMARKS, message("claude.progress.remarks"), retry = { sendRemarks() }) { runner, git ->
+        launchRun(Kind.REMARKS, message("claude.progress.remarks"), retry = { sendRemarks(ownEditsDiff) }) { runner, git ->
             withContext(Dispatchers.EDT) { service.flush() }
             setProgress(message("claude.progress.snapshot"))
             val snapshot = withContext(Dispatchers.IO) { SnapshotService(git).createSnapshot("Review Tour snapshot before fixes for ${tour.id}") }
@@ -224,7 +225,7 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
             setProgress(message("claude.progress.remarks"))
             val fix = runner.run(
                 ClaudeCliRunner.remarksArgs(session.state.generationSessionId, settings.buildCommandList),
-                Prompts.remarksPrompt(contexts, ownEditsDiff = null),
+                Prompts.remarksPrompt(contexts, ownEditsDiff),
                 ::onEvent,
             )
             if (fix.failed) throw RunFailure(fix)

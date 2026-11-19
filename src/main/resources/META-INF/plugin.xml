@@ -32,6 +32,8 @@
                   topic="com.intellij.openapi.vfs.newvfs.BulkFileListener"/>
         <listener class="dev.dedycker.reviewtour.editor.TourNavigatorListener"
                   topic="dev.dedycker.reviewtour.ReviewTourListener"/>
+        <listener class="dev.dedycker.reviewtour.editor.EditTrackerListener"
+                  topic="dev.dedycker.reviewtour.ReviewTourListener"/>
     </projectListeners>
 
     <actions resource-bundle="messages.ReviewTourBundle">

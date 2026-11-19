@@ -1,6 +1,8 @@
 package dev.dedycker.reviewtour.ui
 
+import com.intellij.openapi.fileEditor.OpenFileDescriptor
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.vfs.LocalFileSystem
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.JBColor
 import com.intellij.ui.RoundedLineBorder
@@ -14,6 +16,7 @@ import dev.dedycker.reviewtour.ReviewTourService
 import dev.dedycker.reviewtour.ScopeLabels
 import dev.dedycker.reviewtour.core.ReviewItem
 import dev.dedycker.reviewtour.core.ReviewSession
+import dev.dedycker.reviewtour.editor.EditTracker
 import dev.dedycker.reviewtour.storage.LoadedTour
 import java.awt.BorderLayout
 import java.awt.FlowLayout
@@ -30,6 +33,8 @@ class SummaryPanel(
 ) {
     private val service = ReviewTourService.getInstance(project)
     private val summary = session.summary()
+    private val tracker = EditTracker.getInstance(project)
+    private val ownEdits = tracker.ownEdits()
 
     val component: JComponent = panel {
         row {
@@ -38,12 +43,13 @@ class SummaryPanel(
         row { comment(message("step.header", ScopeLabels.label(session.tour.scope), session.stepCount, ScopeLabels.comparison(session.tour.scope))) }
         row { cell(tiles()) }
         remarks()
+        ownEdits()
         uncovered()
         warnings()
         row {
             val unsent = session.unsentRemarks().size
             val claude = dev.dedycker.reviewtour.claude.ClaudeService.getInstance(project)
-            button(message("action.sendRemarks", unsent)) { claude.sendRemarks() }
+            button(message("action.sendRemarks", unsent)) { claude.sendRemarks(tracker.ownEditsDiff()) }
                 .enabled(unsent > 0 && claude.running == null)
                 .comment(if (unsent > 0) message("summary.sendRemarks.comment") else null)
             button(message("action.backToSteps")) { session.goTo(0) }
@@ -55,7 +61,7 @@ class SummaryPanel(
         isOpaque = false
         add(tile("${summary.reviewedSteps} / ${summary.totalSteps}", message("summary.tile.reviewed"), if (summary.reviewedSteps == summary.totalSteps) JBColor.GREEN.darker() else null))
         add(tile(summary.remarks.toString(), message("summary.tile.remarks"), null))
-        add(tile(summary.editsByYou.toString(), message("summary.tile.edits"), null))
+        add(tile(ownEdits.size.toString(), message("summary.tile.edits"), null))
         add(tile(summary.uncovered.toString(), message("summary.tile.uncovered"), if (summary.uncoveredReviewed < summary.uncovered) JBColor.ORANGE else null))
         add(tile(summary.staleSteps.toString(), message("summary.tile.stale"), if (summary.staleSteps > 0) JBColor.ORANGE else null))
     }
@@ -77,6 +83,23 @@ class SummaryPanel(
                 link(message("summary.remark.line", number, step.title, StepPanel.remarkTypeLabel(remark.type).lowercase(), remark.text)) { session.goToStep(step.id) }
             }
         }
+    }
+
+    /** FR-17: every own edit, clickable; edits inside a step name that step. */
+    private fun Panel.ownEdits() {
+        if (ownEdits.isEmpty()) return
+        val numbers = session.items.filterIsInstance<ReviewItem.StepItem>().associate { it.step.id to it.number }
+        row { label(message("summary.ownEdits", ownEdits.size)).bold() }.topGap(TopGap.MEDIUM)
+        ownEdits.forEach { edit ->
+            val where = "${edit.file}:${edit.range.start}"
+            val text = edit.stepId?.let { message("summary.ownEdit.inStep", where, numbers[it] ?: "?") } ?: message("summary.ownEdit", where)
+            row { link(text) { openAt(edit.file, edit.range.start) } }
+        }
+    }
+
+    private fun openAt(path: String, line: Int) {
+        val file = service.gitRoot?.resolve(path)?.let { LocalFileSystem.getInstance().refreshAndFindFileByNioFile(it) } ?: return
+        OpenFileDescriptor(project, file, (line - 1).coerceAtLeast(0), 0).navigate(true)
     }
 
     private fun Panel.uncovered() {

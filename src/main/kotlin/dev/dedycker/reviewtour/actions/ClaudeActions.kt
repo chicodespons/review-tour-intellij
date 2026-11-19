@@ -9,6 +9,7 @@ import dev.dedycker.reviewtour.ReviewTourService
 import dev.dedycker.reviewtour.claude.ClaudeService
 import dev.dedycker.reviewtour.core.ReviewItem
 import dev.dedycker.reviewtour.core.ReviewSession
+import dev.dedycker.reviewtour.editor.EditTracker
 import dev.dedycker.reviewtour.ui.ReviewTourPanel
 
 /** Opens the tool window on the Start screen to pick a scope and generate a tour. */
@@ -42,5 +43,6 @@ class AskClaudeAction : ReviewAction() {
 class SendRemarksAction : ReviewAction() {
     override fun isEnabled(session: ReviewSession) = session.unsentRemarks().isNotEmpty()
 
-    override fun perform(project: Project, session: ReviewSession) = ClaudeService.getInstance(project).sendRemarks()
+    override fun perform(project: Project, session: ReviewSession) =
+        ClaudeService.getInstance(project).sendRemarks(EditTracker.getInstance(project).ownEditsDiff())
 }
