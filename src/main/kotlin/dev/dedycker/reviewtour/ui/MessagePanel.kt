@@ -1,5 +1,6 @@
 package dev.dedycker.reviewtour.ui
 
+import com.intellij.ide.impl.ProjectUtil
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.util.text.StringUtil
 import com.intellij.ui.dsl.builder.panel
@@ -20,6 +21,7 @@ object MessagePanel {
 
     fun failed(project: Project, failure: LoadResult.Failed): JComponent {
         val service = ReviewTourService.getInstance(project)
+        if (failure.reason == LoadResult.Reason.OTHER_FOLDER) return otherFolder(service, failure)
         return panel {
             row { label(failure.message).bold() }
             row { comment(failure.file.fileName.toString()) }
@@ -32,6 +34,22 @@ object MessagePanel {
                 if (failure.reason != LoadResult.Reason.GIT_ERROR) {
                     button(message("action.regenerate")) { ClaudeService.getInstance(project).regenerate(failure) }
                         .enabled(ClaudeService.getInstance(project).running == null)
+                }
+            }
+        }.apply { border = JBUI.Borders.empty(8) }
+    }
+
+    /** Functional analysis §9: "This tour belongs to <folder>" with an *Open project* button. */
+    private fun otherFolder(service: ReviewTourService, failure: LoadResult.Failed): JComponent {
+        val folder = failure.details.first()
+        return panel {
+            row { label(message("tour.otherFolder", folder)).bold() }
+            row { comment(message("tour.otherFolder.comment")) }
+            row {
+                button(message("action.back")) { service.closeReview() }
+                button(message("action.openProject")) {
+                    service.closeReview()
+                    ProjectUtil.openOrImport(Path.of(folder), null, true)
                 }
             }
         }.apply { border = JBUI.Borders.empty(8) }

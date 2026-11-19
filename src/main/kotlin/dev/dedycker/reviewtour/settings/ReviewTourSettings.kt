@@ -25,6 +25,11 @@ class ReviewTourSettings : SimplePersistentStateComponent<ReviewTourSettings.Opt
 
         /** Build/test commands Claude may run when fixing remarks. */
         var buildCommands by string(DEFAULT_BUILD_COMMANDS.joinToString("\n"))
+        /** Ask before generating a tour for more changed hunks than this (0 = never ask). */
+        var warnAboveHunks by property(300)
+
+        /** Run Claude with `--bare`: no project hooks, MCP servers or CLAUDE.md; needs ANTHROPIC_API_KEY. */
+        var useBare by property(false)
         var deleteToursAfterDays by property(30)
         var showGhostLines by property(true)
         var preferSideBySide by property(false)

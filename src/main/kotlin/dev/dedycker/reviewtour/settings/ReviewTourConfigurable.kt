@@ -35,6 +35,14 @@ class ReviewTourConfigurable : BoundConfigurable(message("settings.title")) {
                         }
                     }).bindItem({ options.skillLocation }, { options.skillLocation = it ?: SkillLocation.PROJECT })
                 }
+                row(message("settings.warnAboveHunks")) {
+                    intTextField(0..100_000).bindIntText({ options.warnAboveHunks }, { options.warnAboveHunks = it })
+                        .comment(message("settings.warnAboveHunks.comment"))
+                }
+                row {
+                    checkBox(message("settings.useBare")).bindSelected({ options.useBare }, { options.useBare = it })
+                        .comment(message("settings.useBare.comment"))
+                }
                 row(message("settings.buildCommands")) {
                     textArea().rows(3).align(AlignX.FILL)
                         .bindText({ options.buildCommands.orEmpty() }, { options.buildCommands = it })

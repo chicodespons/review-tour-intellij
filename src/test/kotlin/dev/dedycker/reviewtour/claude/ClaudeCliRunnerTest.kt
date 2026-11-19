@@ -86,6 +86,12 @@ class ClaudeCliRunnerTest : BasePlatformTestCase() {
         assertEquals("s2", result.sessionId)
     }
 
+    fun testExtraArgsGoFirst() = runBlocking {
+        val exe = fakeClaude(listOf(success))
+        ClaudeCliRunner(exe, dir, extraArgs = listOf("--bare")).run(listOf("-p"), "x")
+        assertEquals("--bare -p", Files.readString(dir.resolve("args.txt")).trim())
+    }
+
     fun testFailuresAreReported() = runBlocking {
         val denied = """{"type":"result","subtype":"success","is_error":false,"result":"x","session_id":"s","permission_denials":[{"tool_name":"Bash"}]}"""
         val result = ClaudeCliRunner(fakeClaude(listOf(denied)), dir).run(emptyList(), "p")

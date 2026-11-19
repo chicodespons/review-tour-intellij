@@ -20,6 +20,8 @@ import dev.dedycker.reviewtour.git.Revision
 import dev.dedycker.reviewtour.git.Revisions
 import dev.dedycker.reviewtour.git.ScopeDiff
 import dev.dedycker.reviewtour.git.ScopeResolver
+import dev.dedycker.reviewtour.core.RepoRoots
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -40,7 +42,8 @@ sealed interface LoadResult {
     /** The tour can't be reviewed; [details] are lines such as `line 31, $.flows[0].steps[1].kind: ...`. */
     data class Failed(val file: Path, val reason: Reason, val message: String, val details: List<String> = emptyList()) : LoadResult
 
-    enum class Reason { INVALID, OUTDATED, GIT_ERROR }
+    /** [OTHER_FOLDER]: the tour was made in another checkout (e.g. a git worktree); [details] holds its folder. */
+    enum class Reason { INVALID, OUTDATED, GIT_ERROR, OTHER_FOLDER }
 }
 
 /**
@@ -52,6 +55,9 @@ class TourLoader(
     private val resolver: ScopeResolver,
     private val diffs: GitDiffService,
     private val ignore: IgnorePatterns,
+    /** This window's repository root; a tour whose root is another existing folder belongs to that folder. */
+    private val gitRoot: Path? = null,
+    private val windows: Boolean = File.separatorChar == '\\',
 ) {
 
     fun load(file: Path): LoadResult {
@@ -64,6 +70,10 @@ class TourLoader(
                 listOf(listOfNotNull(decoded.line?.let { "line $it" }, decoded.path, decoded.message).joinToString(", ")),
             )
             is DecodeResult.Ok -> decoded.value
+        }
+
+        otherFolder(tour)?.let { folder ->
+            return LoadResult.Failed(file, LoadResult.Reason.OTHER_FOLDER, "This tour belongs to $folder", listOf(folder))
         }
 
         if (resolver.isOutdated(tour.scope)) {
@@ -93,6 +103,19 @@ class TourLoader(
         val coverage = CoverageCalculator(ignore + IgnorePatterns.PLUGIN_FILES).calculate(tour.steps, diff.hunks, ranges)
 
         return LoadResult.Loaded(LoadedTour(file, tour, state, revisions, diff, coverage, missing))
+    }
+
+    /**
+     * The tour's repository folder when it is another folder on this machine (functional analysis §9: Claude
+     * worked in a separate worktree). A root that doesn't exist here (a tour shared by a colleague) is fine.
+     */
+    private fun otherFolder(tour: Tour): String? {
+        val ours = gitRoot ?: return null
+        val theirs = tour.repository.root.takeIf { it.isNotBlank() } ?: return null
+        if (RepoRoots.same(theirs, ours.toString(), windows)) return null
+        // On Windows the normalized form also turns Git Bash paths (/c/dev/x) into real ones (c:/dev/x).
+        val folder = runCatching { Path.of(if (windows) RepoRoots.normalize(theirs, true) else theirs) }.getOrNull() ?: return null
+        return if (Files.isDirectory(folder) && !Files.isSameFile(folder, ours)) folder.toString() else null
     }
 
     /**

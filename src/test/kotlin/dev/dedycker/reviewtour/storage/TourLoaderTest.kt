@@ -119,4 +119,28 @@ class TourLoaderTest : GitTestCase() {
         val failed = loader.load(write(tour)) as LoadResult.Failed
         assertEquals(LoadResult.Reason.OUTDATED, failed.reason)
     }
+
+    private val rootedLoader get() = TourLoader(repository, resolver, GitDiffService(git, resolver), IgnorePatterns.DEFAULT, repo.root)
+
+    fun testTourOfAnotherExistingFolderBelongsToThatFolder() {
+        setUpChange()
+        val worktree = Files.createTempDirectory("other-worktree").toRealPath()
+        try {
+            val tour = tour(contextStep, changeStep).copy(repository = Repository(worktree.toString().replace('\\', '/')))
+            val failed = rootedLoader.load(write(tour)) as LoadResult.Failed
+            assertEquals(LoadResult.Reason.OTHER_FOLDER, failed.reason)
+            assertEquals(worktree, Path.of(failed.details.single()).toRealPath())
+        } finally {
+            Files.deleteIfExists(worktree)
+        }
+    }
+
+    fun testTourOfThisFolderOrAMissingFolderOpens() {
+        setUpChange()
+        val ours = tour(contextStep, changeStep).copy(repository = Repository(repo.root.toString().replace('\\', '/') + "/"))
+        assertTrue(rootedLoader.load(write(ours)) is LoadResult.Loaded)
+        // A colleague's shared tour: their path doesn't exist on this machine.
+        val shared = ours.copy(repository = Repository("/home/someone-else/dev/project"))
+        assertTrue(rootedLoader.load(write(shared)) is LoadResult.Loaded)
+    }
 }

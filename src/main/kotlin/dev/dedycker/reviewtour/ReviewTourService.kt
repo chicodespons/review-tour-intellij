@@ -133,7 +133,7 @@ class ReviewTourService(val project: Project, private val cs: CoroutineScope) : 
     private fun load(file: Path): LoadResult {
         val git = git() ?: return LoadResult.Failed(file, LoadResult.Reason.GIT_ERROR, ReviewTourBundle.message("error.noGit"))
         val resolver = ScopeResolver(git)
-        val loader = TourLoader(repository, resolver, GitDiffService(git, resolver), ReviewTourSettings.getInstance().ignore)
+        val loader = TourLoader(repository, resolver, GitDiffService(git, resolver), ReviewTourSettings.getInstance().ignore, git.root)
         return try {
             loader.load(file)
         } catch (e: Exception) {

@@ -1,5 +1,6 @@
 package dev.dedycker.reviewtour.ui
 
+import com.intellij.icons.AllIcons
 import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.options.ShowSettingsUtil
@@ -56,6 +57,12 @@ class GeneratePanel(private val project: Project, parent: Disposable) {
         fontColor = UIUtil.FontColor.BRIGHTER
     }
     private var currentBranch: String? = null
+
+    /** Claude Code missing or too old (functional analysis §9: disabled with a hint). */
+    private val claudeProblem = JBLabel().apply {
+        icon = AllIcons.General.Warning
+        isVisible = false
+    }
     private val includeUncommitted = JBCheckBox(message("generate.includeUncommitted"), form.includeUncommitted).apply {
         addActionListener { form.includeUncommitted = isSelected }
     }
@@ -67,9 +74,11 @@ class GeneratePanel(private val project: Project, parent: Disposable) {
     init {
         Disposer.register(parent) { scope.cancel() }
         scope.launch {
-            val claudeFound = withContext(Dispatchers.IO) { claude.claudePath() != null }
-            generateButton.isEnabled = claudeFound && claude.running == null
-            generateButton.toolTipText = if (claudeFound) null else message("claude.error.notFound")
+            val problem = withContext(Dispatchers.IO) { claude.claudeStatus().problem }
+            generateButton.isEnabled = problem == null && claude.running == null
+            generateButton.toolTipText = problem
+            claudeProblem.text = problem.orEmpty()
+            claudeProblem.isVisible = problem != null
             val (commits, branches) = withContext(Dispatchers.IO) { recentCommits() to branches() }
             fill(commit, commits)
             fill(rangeFirst, commits)
@@ -107,6 +116,7 @@ class GeneratePanel(private val project: Project, parent: Disposable) {
         row("") { cell(branchHint) }.visibleIf(choiceIs(ScopeChoice.BRANCH))
         row { cell(includeUncommitted) }.visibleIf(choiceIs(ScopeChoice.BRANCH))
         row { cell(generateButton).align(AlignX.FILL) }
+        row { cell(claudeProblem).align(AlignX.FILL) }
         row { comment(message("start.slashHint")) }
         row {
             link(message("generate.settings")) { ShowSettingsUtil.getInstance().showSettingsDialog(project, ReviewTourConfigurable::class.java) }

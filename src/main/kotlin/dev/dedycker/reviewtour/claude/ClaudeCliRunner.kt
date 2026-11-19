@@ -1,6 +1,7 @@
 package dev.dedycker.reviewtour.claude
 
 import com.intellij.execution.configurations.GeneralCommandLine
+import com.intellij.execution.process.CapturingProcessHandler
 import com.intellij.execution.process.KillableProcessHandler
 import com.intellij.execution.process.ProcessEvent
 import com.intellij.execution.process.ProcessListener
@@ -44,10 +45,12 @@ class ClaudeCliRunner(
     private val executable: Path,
     private val workDir: Path,
     private val killAfterMillis: Long = 5_000,
+    /** Put before every run's arguments, e.g. `--bare`. */
+    private val extraArgs: List<String> = emptyList(),
 ) {
 
     suspend fun run(args: List<String>, prompt: String, onEvent: (ClaudeEvent) -> Unit = {}): ClaudeRunResult {
-        val commandLine = GeneralCommandLine(listOf(executable.toString()) + args)
+        val commandLine = GeneralCommandLine(listOf(executable.toString()) + extraArgs + args)
             .withWorkingDirectory(workDir)
             .withCharset(Charsets.UTF_8)
             .withParentEnvironmentType(GeneralCommandLine.ParentEnvironmentType.CONSOLE)
@@ -124,6 +127,13 @@ class ClaudeCliRunner(
     }
 
     companion object {
+        /** `claude --version` → its version, or `null` when it can't be run or read (blocking, at most [timeoutMillis]). */
+        fun version(executable: Path, timeoutMillis: Int = 15_000): ClaudeVersion? = runCatching {
+            val output = CapturingProcessHandler(GeneralCommandLine(executable.toString(), "--version").withCharset(Charsets.UTF_8))
+                .runProcess(timeoutMillis)
+            if (output.isTimeout || output.exitCode != 0) null else ClaudeVersion.parse(output.stdout)
+        }.getOrNull()
+
         private val GIT_READ_COMMANDS = listOf("git diff *", "git log *", "git show *", "git status *", "git rev-parse *", "git ls-files *")
         private val GIT_READ_COMMANDS_FOR_TOURS = listOf("git diff *", "git log *", "git show *", "git rev-parse *", "git merge-base *", "git ls-files *")
 

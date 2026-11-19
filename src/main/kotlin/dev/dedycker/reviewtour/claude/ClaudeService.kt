@@ -7,6 +7,7 @@ import com.intellij.openapi.components.Service
 import com.intellij.openapi.components.service
 import com.intellij.openapi.diagnostic.thisLogger
 import com.intellij.openapi.project.Project
+import com.intellij.openapi.ui.Messages
 import com.intellij.platform.ide.progress.withBackgroundProgress
 import dev.dedycker.reviewtour.ReviewTourBundle.message
 import dev.dedycker.reviewtour.ReviewTourService
@@ -79,6 +80,34 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
     /** The claude executable, or `null` when it can't be found (blocking file checks). */
     fun claudePath(): Path? = ClaudeLocator().locate(settings.state.claudePath)
 
+    /** Whether runs can start: claude found and at least [ClaudeVersion.MINIMUM]. */
+    sealed interface ClaudeStatus {
+        data class Ready(val path: Path) : ClaudeStatus
+        data object NotFound : ClaudeStatus
+        data class TooOld(val found: ClaudeVersion) : ClaudeStatus
+
+        /** Why runs are disabled, or `null` when they aren't. */
+        val problem: String?
+            get() = when (this) {
+                is Ready -> null
+                NotFound -> message("claude.error.notFound")
+                is TooOld -> message("claude.error.tooOld", found.toString(), ClaudeVersion.MINIMUM.toString())
+            }
+    }
+
+    @Volatile private var checkedVersion: Pair<Path, ClaudeVersion?>? = null
+
+    /**
+     * Finds claude and checks `claude --version` once per executable (blocking). An unreadable version
+     * doesn't block runs; only a version known to be too old does.
+     */
+    fun claudeStatus(): ClaudeStatus {
+        val path = claudePath() ?: return ClaudeStatus.NotFound
+        val version = checkedVersion?.takeIf { it.first == path }?.second
+            ?: ClaudeCliRunner.version(path).also { checkedVersion = path to it }
+        return if (version != null && version < ClaudeVersion.MINIMUM) ClaudeStatus.TooOld(version) else ClaudeStatus.Ready(path)
+    }
+
     fun dismissError() {
         lastError = null
         service.publish()
@@ -92,10 +121,12 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
 
     fun generate(request: ScopeRequest) {
         launchRun(Kind.GENERATE, message("claude.progress.generate"), retry = { generate(request) }) { runner, git ->
-            val argument = withContext(Dispatchers.IO) {
+            val (argument, hunks) = withContext(Dispatchers.IO) {
                 val resolver = ScopeResolver(git)
-                resolveArgument(resolver, request).also { checkHasChanges(resolver, git, request) }
+                resolveArgument(resolver, request) to checkHasChanges(resolver, git, request)
             }
+            val limit = settings.state.warnAboveHunks
+            if (limit in 1 until hunks && !confirmLargeChange(hunks)) throw Abort()
             withContext(Dispatchers.IO) { installSkill(git) }
             val started = Instant.now()
             val result = runner.run(ClaudeCliRunner.GENERATE_ARGS, Prompts.reviewTourCommand(argument), ::onEvent)
@@ -227,6 +258,8 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
 
     // ---- running -----------------------------------------------------------------------------------
 
+    private class Abort : Exception()
+
     private class RunFailure(val result: ClaudeRunResult?, override val message: String = result?.errorMessage() ?: "") : Exception(message)
 
     private fun launchRun(kind: Kind, title: String, retry: (() -> Unit)?, block: suspend (ClaudeCliRunner, GitRunner) -> Unit) {
@@ -235,13 +268,17 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
         val job = cs.launch(Dispatchers.EDT, start = kotlinx.coroutines.CoroutineStart.LAZY) {
             var sessionId: String? = null
             try {
-                val (claude, git) = withContext(Dispatchers.IO) { claudePath() to service.git() }
-                if (claude == null) throw RunFailure(null, message("claude.error.notFound"))
+                val (status, git) = withContext(Dispatchers.IO) { claudeStatus() to service.git() }
+                status.problem?.let { throw RunFailure(null, it) }
+                val claude = (status as ClaudeStatus.Ready).path
                 if (git == null) throw RunFailure(null, message("error.noGit"))
                 TourFileWatcher.suppress(project, true)
+                val extraArgs = if (settings.state.useBare) listOf("--bare") else emptyList()
                 withBackgroundProgress(project, title) {
-                    block(ClaudeCliRunner(claude, service.projectRoot), git)
+                    block(ClaudeCliRunner(claude, service.projectRoot, extraArgs = extraArgs), git)
                 }
+            } catch (e: Abort) {
+                // The user declined (e.g. the large-change warning); nothing to report.
             } catch (e: CancellationException) {
                 throw e
             } catch (e: RunFailure) {
@@ -301,14 +338,28 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
      * Refuses scopes with nothing to review before a (paid) Claude run: a base branch that already contains
      * HEAD, or a scope whose diff is empty once plugin files are left out.
      */
-    private fun checkHasChanges(resolver: ScopeResolver, git: GitRunner, request: ScopeRequest) {
+    private fun checkHasChanges(resolver: ScopeResolver, git: GitRunner, request: ScopeRequest): Int {
         val scope = resolver.resolve(request)
         if (request is ScopeRequest.Branch && !request.includeUncommitted && scope.base == scope.head) {
             throw ScopeResolutionException(message("claude.error.baseIsHead", request.baseBranch.trim()))
         }
         val pluginFiles = IgnorePatterns.NONE + IgnorePatterns.PLUGIN_FILES
-        val changed = GitDiffService(git, resolver).diff(scope).files.filterNot { pluginFiles.matches(it.path) }
+        val diff = GitDiffService(git, resolver).diff(scope)
+        val changed = diff.files.filterNot { pluginFiles.matches(it.path) }
         if (changed.isEmpty()) throw ScopeResolutionException(message("claude.error.noChanges", ScopeLabels.label(scope)))
+        return diff.hunks.count { !pluginFiles.matches(it.file) }
+    }
+
+    /** Technical analysis §12: large branches make slow, expensive runs; ask first. */
+    private suspend fun confirmLargeChange(hunks: Int): Boolean = withContext(Dispatchers.EDT) {
+        Messages.showOkCancelDialog(
+            project,
+            message("claude.largeChange.message", hunks),
+            message("claude.largeChange.title"),
+            message("claude.largeChange.ok"),
+            Messages.getCancelButton(),
+            Messages.getWarningIcon(),
+        ) == Messages.OK
     }
 
     /** "No tour was written" with Claude's own explanation (e.g. why there was nothing to review). */
