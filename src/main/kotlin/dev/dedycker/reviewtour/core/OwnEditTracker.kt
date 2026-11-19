@@ -59,6 +59,51 @@ class OwnEditTracker(
     }
 
     /**
+     * A change of [path] from [old] to [new] that the reviewer didn't make (the plugin's revert, a reload from
+     * disk): step ranges follow it, and the file's text before the first own edit gets the same change, so
+     * it doesn't show as an own edit. A part that overlaps an own edit stays visible as an edit.
+     */
+    fun foreignChange(path: String, old: List<String>, new: List<String>) {
+        val changes = LineDiff.hunks(path, old, new).sortedByDescending { it.oldStart }
+        if (changes.isEmpty()) return
+        if (stepsFollowWorkingFiles) {
+            for (h in changes) {
+                val start = if (h.oldCount == 0) h.oldStart + 1 else h.oldStart
+                for (step in tour.steps.filter { it.file == path }) {
+                    live[step.id] = shift(live[step.id] ?: step.range, start, start + h.oldCount - 1, start + h.newCount - 1)
+                }
+            }
+        }
+        val base = baselines[path] ?: return
+        val drift = LineDiff.hunks(path, base, old)
+        val rebased = base.toMutableList()
+        for (h in changes) {
+            val newLines = if (h.newCount == 0) emptyList() else new.subList(h.newStart - 1, h.newStart - 1 + h.newCount)
+            if (h.oldCount == 0) {
+                val after = if (h.oldStart == 0) 0 else toBase(drift, h.oldStart) ?: continue
+                rebased.addAll(after, newLines)
+            } else {
+                val from = toBase(drift, h.oldStart) ?: continue
+                val to = toBase(drift, h.oldStart + h.oldCount - 1) ?: continue
+                if (to - from != h.oldCount - 1) continue
+                repeat(h.oldCount) { rebased.removeAt(from - 1) }
+                rebased.addAll(from - 1, newLines)
+            }
+        }
+        baselines[path] = rebased
+    }
+
+    /** Line [line] of the current file in the baseline, or `null` inside an own edit ([drift]: baseline → current). */
+    private fun toBase(drift: List<Hunk>, line: Int): Int? {
+        var offset = 0
+        for (d in drift) {
+            if (d.newCount > 0 && line in d.newStart until d.newStart + d.newCount) return null
+            if (line > d.newStart + d.newCount - 1) offset += d.newCount - d.oldCount
+        }
+        return line - offset
+    }
+
+    /**
      * The edits: the diff of every edited file against its text before the first edit, plus the steps in
      * [editedSteps] whose file has no such text (edited in an earlier IDE session).
      */

@@ -171,6 +171,13 @@ class ReviewSession(
         changed()
     }
 
+    /** FR-16: the step's change was rolled back (or the rollback undone). */
+    fun setReverted(stepId: String, reverted: Boolean) {
+        if (stepState(stepId).reverted == reverted) return
+        updateStep(stepId) { it.copy(reverted = reverted) }
+        changed()
+    }
+
     /** Range to show for a step: the re-anchored one if known, else the tour's. */
     fun currentRange(step: Step): LineRange = stepState(step.id).currentRange ?: step.range
 

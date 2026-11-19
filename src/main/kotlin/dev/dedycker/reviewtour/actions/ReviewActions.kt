@@ -9,6 +9,7 @@ import dev.dedycker.reviewtour.ReviewTourService
 import dev.dedycker.reviewtour.core.ReviewItem
 import dev.dedycker.reviewtour.core.ReviewSession
 import dev.dedycker.reviewtour.core.StepKind
+import dev.dedycker.reviewtour.editor.RevertService
 import dev.dedycker.reviewtour.ui.ReviewTourPanel
 
 /** Base for actions that work on the open review; disabled (and invisible in menus) without one. */
@@ -63,6 +64,23 @@ class AddRemarkAction : ReviewAction() {
         val step = (session.current as? ReviewItem.StepItem)?.step ?: return
         ReviewTourPanel.activate(project, focus = true)
         ReviewTourService.getInstance(project).openRemarkEditor(step.id)
+    }
+}
+
+/** FR-16: roll back the current step's change, after a confirmation (no default shortcut). */
+class RevertStepAction : ReviewAction() {
+    override fun isEnabled(session: ReviewSession): Boolean = false
+
+    override fun update(e: AnActionEvent) {
+        val project = e.project
+        val session = project?.let { ReviewTourService.getInstance(it).session }
+        val step = (session?.current as? ReviewItem.StepItem)?.step
+        e.presentation.isEnabled = step != null && RevertService.getInstance(project).disabledReason(session, step) == null
+    }
+
+    override fun perform(project: Project, session: ReviewSession) {
+        val step = (session.current as? ReviewItem.StepItem)?.step ?: return
+        RevertService.getInstance(project).revert(step.id)
     }
 }
 

@@ -4,6 +4,8 @@ import com.intellij.openapi.Disposable
 import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.application.EDT
 import com.intellij.openapi.components.Service
+import com.intellij.openapi.command.CommandEvent
+import com.intellij.openapi.command.CommandListener
 import com.intellij.openapi.components.service
 import com.intellij.openapi.editor.Document
 import com.intellij.openapi.editor.EditorFactory
@@ -36,9 +38,10 @@ import java.nio.file.Files
  * - 300 ms after typing stops, the steps of the edited files are re-anchored;
  * - [ownEdits] / [ownEditsDiff] for the summary and the remarks prompt.
  *
- * Ignores documents reloaded from disk (Claude's fixes, git, other tools) and the plugin's own edits
- * ([untracked], e.g. *Revert this change*). Own edits are kept in memory for the open IDE session; after a
- * restart only the step flags remain.
+ * Documents reloaded from disk (Claude's fixes, git, other tools) and the plugin's own edits ([untracked],
+ * e.g. *Revert this change*, and their undo/redo) are foreign changes: steps follow them, but they are not
+ * own edits. Own edits are kept in memory for the open IDE session; after a restart only the step flags
+ * remain.
  */
 @Service(Service.Level.PROJECT)
 class EditTracker(private val project: Project, private val cs: CoroutineScope) : Disposable {
@@ -54,7 +57,11 @@ class EditTracker(private val project: Project, private val cs: CoroutineScope) 
     private var reanchorJob: Job? = null
     private var newFileEdited = false
 
-    private class Pending(val document: Document, val path: String, val start: Int, val oldEnd: Int)
+    /** Documents whose next change is the undo or redo of a plugin change (cleared when the command ends). */
+    private val expectForeign = HashSet<Document>()
+
+    /** A change in progress: [oldLines] is set for a foreign change (not made by the reviewer). */
+    private class Pending(val document: Document, val path: String, val start: Int, val oldEnd: Int, val oldLines: List<String>? = null)
 
     init {
         EditorFactory.getInstance().eventMulticaster.addDocumentListener(object : DocumentListener {
@@ -70,6 +77,14 @@ class EditTracker(private val project: Project, private val cs: CoroutineScope) 
                 reloading -= document
             }
         })
+        project.messageBus.connect(this).subscribe(CommandListener.TOPIC, object : CommandListener {
+            override fun commandFinished(event: CommandEvent) = expectForeign.clear()
+        })
+    }
+
+    /** The next change of [document] in the current command is an undo/redo of a plugin change. */
+    fun expectForeignChange(document: Document) {
+        expectForeign += document
     }
 
     /** Runs [block] without counting its document changes as own edits (the plugin's own changes). */
@@ -82,14 +97,13 @@ class EditTracker(private val project: Project, private val cs: CoroutineScope) 
         }
     }
 
-    /** Follows the open review: a different tour starts with no own edits. */
+    /**
+     * Follows the open review: a different tour starts with no own edits. Closing or reloading the same tour
+     * keeps them (changes while no review is open are not tracked).
+     */
     internal fun onStateChanged() {
-        val session = service.session
-        val loaded = service.loaded
-        if (session == null || loaded == null) {
-            reset(null)
-            return
-        }
+        val session = service.session ?: return
+        val loaded = service.loaded ?: return
         if (tourId == loaded.tour.id) return
         reset(loaded.tour.id)
         val ranges = loaded.tour.steps.associate { it.id to session.currentRange(it) }
@@ -122,11 +136,17 @@ class EditTracker(private val project: Project, private val cs: CoroutineScope) 
     private fun before(event: DocumentEvent) {
         pending = null
         val tracker = tracker ?: return
-        if (suppressed > 0 || event.document in reloading) return
-        val path = trackedPath(event.document) ?: return
+        if (service.loaded?.tour?.id != tourId) return
         val document = event.document
+        val path = trackedPath(document) ?: return
+        val start = line(document, event.offset)
+        val oldEnd = line(document, event.offset + event.oldLength)
+        if (suppressed > 0 || document in reloading || document in expectForeign) {
+            pending = Pending(document, path, start, oldEnd, TextLines.split(document.immutableCharSequence.toString()))
+            return
+        }
         if (tracker.beforeChange(path) { TextLines.split(document.immutableCharSequence.toString()) }) newFileEdited = true
-        pending = Pending(document, path, line(document, event.offset), line(document, event.offset + event.oldLength))
+        pending = Pending(document, path, start, oldEnd)
     }
 
     private fun after(event: DocumentEvent) {
@@ -134,6 +154,13 @@ class EditTracker(private val project: Project, private val cs: CoroutineScope) 
         pending = null
         val tracker = tracker ?: return
         val session = service.session ?: return
+        if (change.oldLines != null) {
+            expectForeign -= event.document
+            tracker.foreignChange(change.path, change.oldLines, TextLines.split(event.document.immutableCharSequence.toString()))
+            dirtyFiles += change.path
+            scheduleReanchor()
+            return
+        }
         val touched = tracker.changed(change.path, change.start, change.oldEnd, line(event.document, event.offset + event.newLength))
         touched.filterNot { session.stepState(it).reverted }.forEach(session::markEditedByUser)
         dirtyFiles += change.path

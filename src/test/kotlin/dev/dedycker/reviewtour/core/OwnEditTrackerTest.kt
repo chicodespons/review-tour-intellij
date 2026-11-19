@@ -97,6 +97,51 @@ class OwnEditTrackerTest {
     }
 
     @Test
+    fun `a foreign change is not an own edit, own edits elsewhere stay`() {
+        val tracker = OwnEditTracker(tour, ranges, stepsFollowWorkingFiles = true)
+        tracker.beforeChange("A.kt") { fileA }
+        val edited = fileA.toMutableList().apply { this[2] = "mine3" }
+        // The plugin reverts lines 11-12 into one line further down (e.g. Revert this change).
+        val reverted = edited.toMutableList().apply { removeAt(11); this[10] = "head11" }
+        tracker.foreignChange("A.kt", edited, reverted)
+
+        assertEquals(listOf(Hunk("A.kt", 3, 1, 3, 1)), tracker.edits({ reverted }, emptyList()).map { it.hunk })
+        // s1 (10-15) lost a line, s2 moved up by one.
+        assertEquals(LineRange(10, 14), tracker.liveRange("s1"))
+        assertEquals(LineRange(29, 34), tracker.liveRange("s2"))
+    }
+
+    @Test
+    fun `undoing a foreign change restores the baseline too`() {
+        val tracker = OwnEditTracker(tour, ranges, stepsFollowWorkingFiles = true)
+        tracker.beforeChange("A.kt") { fileA }
+        val edited = fileA.toMutableList().apply { this[2] = "mine3" }
+        val reverted = edited.toMutableList().apply { add(20, "inserted") }
+        tracker.foreignChange("A.kt", edited, reverted)
+        tracker.foreignChange("A.kt", reverted, edited)
+        assertEquals(listOf(Hunk("A.kt", 3, 1, 3, 1)), tracker.edits({ edited }, emptyList()).map { it.hunk })
+    }
+
+    @Test
+    fun `a foreign change on top of an own edit stays visible`() {
+        val tracker = OwnEditTracker(tour, ranges, stepsFollowWorkingFiles = true)
+        tracker.beforeChange("A.kt") { fileA }
+        val edited = fileA.toMutableList().apply { this[2] = "mine3" }
+        val overwritten = edited.toMutableList().apply { this[2] = "theirs3" }
+        tracker.foreignChange("A.kt", edited, overwritten)
+        assertEquals(listOf("theirs3"), LineDiff.hunks("A.kt", fileA, overwritten).map { overwritten[it.newStart - 1] })
+        assertEquals(1, tracker.edits({ overwritten }, emptyList()).size)
+    }
+
+    @Test
+    fun `a foreign change of a file without own edits only moves ranges`() {
+        val tracker = OwnEditTracker(tour, ranges, stepsFollowWorkingFiles = true)
+        tracker.foreignChange("A.kt", fileA, listOf("top") + fileA)
+        assertEquals(LineRange(11, 16), tracker.liveRange("s1"))
+        assertEquals(emptyList<OwnEdit>(), tracker.edits({ listOf("top") + fileA }, emptyList()))
+    }
+
+    @Test
     fun `a deleted file shows as one deletion`() {
         val tracker = OwnEditTracker(tour, ranges, stepsFollowWorkingFiles = true)
         tracker.beforeChange("B.kt") { listOf("b1", "b2") }

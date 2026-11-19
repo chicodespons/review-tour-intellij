@@ -23,6 +23,7 @@ import dev.dedycker.reviewtour.core.ReviewItem
 import dev.dedycker.reviewtour.core.ReviewSession
 import dev.dedycker.reviewtour.core.StepKind
 import dev.dedycker.reviewtour.core.StepStatus
+import dev.dedycker.reviewtour.editor.RevertService
 import dev.dedycker.reviewtour.editor.SideBySideDiff
 import dev.dedycker.reviewtour.editor.TourNavigator
 import dev.dedycker.reviewtour.storage.LoadedTour
@@ -130,6 +131,7 @@ class StepPanel(
             return when {
                 item == session.current -> "●"
                 session.isFileMissing(item.step) -> "✗"
+                state.reverted -> "↺"
                 state.editedByUser -> "✎"
                 state.stale -> "⚠"
                 state.status == StepStatus.REVIEWED -> "✓"
@@ -150,8 +152,9 @@ class StepPanel(
             link("${step.file} · ${range.start}-${range.end}") { TourNavigator.getInstance(project).showCurrent(focusEditor = true) }
         }
         if (session.isFileMissing(step)) warning(message("step.warning.fileMissing"))
-        if (state.stale && !state.editedByUser) warning(message("step.warning.stale"))
-        if (session.hasNoChange(step)) warning(message("step.warning.noChange"))
+        if (state.reverted) row { comment(message("step.reverted")) }
+        if (state.stale && !state.editedByUser && !state.reverted) warning(message("step.warning.stale"))
+        if (session.hasNoChange(step) && !state.reverted) warning(message("step.warning.noChange"))
 
         if (step.kind == StepKind.CHANGE) {
             field(message("step.field.what"), step.what)
@@ -170,6 +173,12 @@ class StepPanel(
             button(message("action.askClaude")) { service.openQuestionEditor(step.id) }
                 .enabled(ClaudeService.getInstance(project).running == null)
             button(message("action.sideBySide")) { SideBySideDiff.show(project) }
+            if (step.kind == StepKind.CHANGE && !state.reverted) {
+                val reason = RevertService.getInstance(project).disabledReason(session, step)
+                button(message("action.revert")) { RevertService.getInstance(project).revert(step.id) }
+                    .enabled(reason == null)
+                    .applyToComponent { toolTipText = reason }
+            }
         }
 
         if (ui.remarkEditorFor == step.id) remarkEditor(step.id)
