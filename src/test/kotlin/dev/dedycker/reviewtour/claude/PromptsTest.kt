@@ -59,8 +59,8 @@ class PromptsTest {
 
     @Test
     fun `tour path from the one-line reply`() {
-        assertEquals(".claude/review-tours/2026-11-18T1402-pizza-order.json",
-            Prompts.tourPathFromReply("`.claude/review-tours/2026-11-18T1402-pizza-order.json` (9 steps)"))
+        assertEquals(".review-tours/2026-11-18T1402-pizza-order.json",
+            Prompts.tourPathFromReply("`.review-tours/2026-11-18T1402-pizza-order.json` (9 steps)"))
         assertNull(Prompts.tourPathFromReply("Done."))
         assertNull(Prompts.tourPathFromReply(null))
     }
@@ -73,7 +73,8 @@ class PromptsTest {
         )
         val remarks = ClaudeCliRunner.remarksArgs(null, listOf("./gradlew *"))
         assertTrue(remarks.containsAll(listOf("--permission-mode", "acceptEdits")))
-        assertTrue(remarks[remarks.indexOf("--allowedTools") + 1].endsWith("Bash(./gradlew *)"))
+        val tools = remarks[remarks.indexOf("--allowedTools") + 1].split(",")
+        assertTrue(tools.containsAll(listOf("Bash(./gradlew *)", "PowerShell(./gradlew *)")))
         assertTrue("--resume" !in remarks)
     }
 }

@@ -10,6 +10,8 @@ import com.intellij.openapi.project.Project
 import com.intellij.platform.ide.progress.withBackgroundProgress
 import dev.dedycker.reviewtour.ReviewTourBundle.message
 import dev.dedycker.reviewtour.ReviewTourService
+import dev.dedycker.reviewtour.ScopeLabels
+import dev.dedycker.reviewtour.core.IgnorePatterns
 import dev.dedycker.reviewtour.core.Question
 import dev.dedycker.reviewtour.core.ReviewItem
 import dev.dedycker.reviewtour.core.ReviewSession
@@ -90,7 +92,10 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
 
     fun generate(request: ScopeRequest) {
         launchRun(Kind.GENERATE, message("claude.progress.generate"), retry = { generate(request) }) { runner, git ->
-            val argument = withContext(Dispatchers.IO) { resolveArgument(ScopeResolver(git), request) }
+            val argument = withContext(Dispatchers.IO) {
+                val resolver = ScopeResolver(git)
+                resolveArgument(resolver, request).also { checkHasChanges(resolver, git, request) }
+            }
             withContext(Dispatchers.IO) { installSkill(git) }
             val started = Instant.now()
             val result = runner.run(ClaudeCliRunner.GENERATE_ARGS, Prompts.reviewTourCommand(argument), ::onEvent)
@@ -121,7 +126,7 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
 
     private suspend fun openGeneratedTour(runner: ClaudeCliRunner, result: ClaudeRunResult, started: Instant, retryInvalid: Boolean = true) {
         val file = withContext(Dispatchers.IO) { findTour(result.result?.result, started) }
-            ?: throw RunFailure(result, message("claude.error.noTour"))
+            ?: throw RunFailure(result, noTourMessage(result))
         service.refreshFiles(file)
         val opened = withContext(Dispatchers.EDT) { service.openAndAwait(file) }
         if (retryInvalid && opened is LoadResult.Failed && opened.reason == LoadResult.Reason.INVALID && result.sessionId != null) {
@@ -206,7 +211,7 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
             )
             if (tourRun.failed) throw RunFailure(tourRun)
             val file = withContext(Dispatchers.IO) { findTour(tourRun.result?.result, started) }
-                ?: throw RunFailure(tourRun, message("claude.error.noTour"))
+                ?: throw RunFailure(tourRun, noTourMessage(tourRun))
             val fixTourId = file.fileName.toString().removeSuffix(".json")
             withContext(Dispatchers.EDT) { if (service.session === session) session.markRemarksSent(sentAt, fixTourId) }
             service.refreshFiles(file)
@@ -290,6 +295,26 @@ class ClaudeService(private val project: Project, private val cs: CoroutineScope
             }
             is ScopeRequest.Snapshot -> Prompts.ScopeArgument.Snapshot(sha(request.snapshotSha), request.parentTourId)
         }
+    }
+
+    /**
+     * Refuses scopes with nothing to review before a (paid) Claude run: a base branch that already contains
+     * HEAD, or a scope whose diff is empty once plugin files are left out.
+     */
+    private fun checkHasChanges(resolver: ScopeResolver, git: GitRunner, request: ScopeRequest) {
+        val scope = resolver.resolve(request)
+        if (request is ScopeRequest.Branch && !request.includeUncommitted && scope.base == scope.head) {
+            throw ScopeResolutionException(message("claude.error.baseIsHead", request.baseBranch.trim()))
+        }
+        val pluginFiles = IgnorePatterns.NONE + IgnorePatterns.PLUGIN_FILES
+        val changed = GitDiffService(git, resolver).diff(scope).files.filterNot { pluginFiles.matches(it.path) }
+        if (changed.isEmpty()) throw ScopeResolutionException(message("claude.error.noChanges", ScopeLabels.label(scope)))
+    }
+
+    /** "No tour was written" with Claude's own explanation (e.g. why there was nothing to review). */
+    private fun noTourMessage(result: ClaudeRunResult): String {
+        val reply = result.result?.result?.trim().orEmpty()
+        return if (reply.isEmpty()) message("claude.error.noTour") else message("claude.error.noTourReply", reply)
     }
 
     private fun installSkill(git: GitRunner) {

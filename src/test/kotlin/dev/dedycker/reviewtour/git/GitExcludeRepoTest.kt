@@ -9,7 +9,7 @@ class GitExcludeRepoTest : GitTestCase() {
         val installer = SkillInstaller(repo.root, repo.root, GitExcludeService.forRepository(git))
 
         installer.install()
-        repo.write(".claude/review-tours/2026-11-18T1402-x.json", "{}\n")
+        repo.write(".review-tours/2026-11-18T1402-x.json", "{}\n")
         repo.write(".claude/settings.json", "{}\n")
 
         assertEquals("?? .claude/settings.json", repo.git("status", "--porcelain", "--untracked-files=all"))

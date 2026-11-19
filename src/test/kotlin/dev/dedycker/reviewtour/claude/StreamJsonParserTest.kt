@@ -21,9 +21,9 @@ class StreamJsonParserTest {
             StreamJsonParser.parseLine("""{"type":"assistant","message":{"content":[{"type":"text","text":"\nReading the changed files.\nMore"}]}}"""),
         )
         assertEquals(
-            ClaudeEvent.Result("success", false, ".claude/review-tours/x.json (9 steps)", "abc", emptyList()),
+            ClaudeEvent.Result("success", false, ".review-tours/x.json (9 steps)", "abc", emptyList()),
             StreamJsonParser.parseLine(
-                """{"type":"result","subtype":"success","is_error":false,"result":".claude/review-tours/x.json (9 steps)","session_id":"abc","total_cost_usd":0.4,"usage":{}}""",
+                """{"type":"result","subtype":"success","is_error":false,"result":".review-tours/x.json (9 steps)","session_id":"abc","total_cost_usd":0.4,"usage":{}}""",
             ),
         )
     }

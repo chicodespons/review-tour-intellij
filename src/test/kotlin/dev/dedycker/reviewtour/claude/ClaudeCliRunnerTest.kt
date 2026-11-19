@@ -62,7 +62,7 @@ class ClaudeCliRunnerTest : BasePlatformTestCase() {
 
     private val init = """{"type":"system","subtype":"init","session_id":"sess-1"}"""
     private val tool = """{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{}}]}}"""
-    private val success = """{"type":"result","subtype":"success","is_error":false,"result":".claude/review-tours/t.json (3 steps)","session_id":"sess-1"}"""
+    private val success = """{"type":"result","subtype":"success","is_error":false,"result":".review-tours/t.json (3 steps)","session_id":"sess-1"}"""
 
     fun testStreamsEventsPassesPromptOnStdinAndArgs() = runBlocking {
         val exe = fakeClaude(listOf(init, tool, success))
@@ -72,10 +72,11 @@ class ClaudeCliRunnerTest : BasePlatformTestCase() {
 
         assertFalse(result.errorMessage(), result.failed)
         assertEquals("sess-1", result.sessionId)
-        assertEquals(".claude/review-tours/t.json (3 steps)", result.result?.result)
+        assertEquals(".review-tours/t.json (3 steps)", result.result?.result)
         assertEquals(listOf(ClaudeEvent.Init("sess-1"), ClaudeEvent.Progress("Read"), result.result), events)
         assertEquals("/review-tour staged", Files.readString(dir.resolve("stdin.txt")).trim())
-        assertEquals(ClaudeCliRunner.GENERATE_ARGS.joinToString(" "), Files.readString(dir.resolve("args.txt")).trim())
+        // cmd.exe's `echo %*` keeps the quoting of arguments with spaces; the real claude.exe gets plain argv.
+        assertEquals(ClaudeCliRunner.GENERATE_ARGS.joinToString(" "), Files.readString(dir.resolve("args.txt")).trim().replace("\"", ""))
     }
 
     fun testSingleJsonOutput() = runBlocking {

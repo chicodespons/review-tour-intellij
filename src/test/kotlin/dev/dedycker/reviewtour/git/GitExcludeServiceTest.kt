@@ -18,8 +18,8 @@ class GitExcludeServiceTest {
 
     @Test
     fun `creates the file and directory when missing`() {
-        assertEquals(listOf("/.claude/review-tours/"), service.ensureExcluded(listOf("/.claude/review-tours/")))
-        assertEquals("${GitExcludeService.HEADER}\n/.claude/review-tours/\n", Files.readString(excludeFile))
+        assertEquals(listOf("/.review-tours/"), service.ensureExcluded(listOf("/.review-tours/")))
+        assertEquals("${GitExcludeService.HEADER}\n/.review-tours/\n", Files.readString(excludeFile))
     }
 
     @Test
@@ -40,10 +40,10 @@ class GitExcludeServiceTest {
     @Test
     fun `entries with or without a leading slash are the same`() {
         Files.createDirectories(excludeFile.parent)
-        Files.writeString(excludeFile, ".claude/review-tours/\n")
+        Files.writeString(excludeFile, ".review-tours/\n")
 
-        assertTrue(service.isExcluded("/.claude/review-tours/"))
-        assertEquals(emptyList<String>(), service.ensureExcluded(listOf("/.claude/review-tours/")))
+        assertTrue(service.isExcluded("/.review-tours/"))
+        assertEquals(emptyList<String>(), service.ensureExcluded(listOf("/.review-tours/")))
         assertFalse(service.isExcluded("/.claude/skills/review-tour/"))
     }
 }

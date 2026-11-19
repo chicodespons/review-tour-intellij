@@ -17,7 +17,7 @@ import java.nio.file.Path
 
 class TourLoaderTest : GitTestCase() {
 
-    private val toursDir get() = repo.root.resolve(".claude/review-tours")
+    private val toursDir get() = repo.root.resolve(".review-tours")
     private val repository get() = TourRepository(toursDir)
     private val loader get() = TourLoader(repository, resolver, GitDiffService(git, resolver), IgnorePatterns.DEFAULT)
 

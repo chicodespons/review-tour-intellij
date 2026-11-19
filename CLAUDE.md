@@ -29,7 +29,7 @@ Each layer only calls the one below.
 - Resources: `skill/review-tour/SKILL.md`, `schema/tour.schema.json`, `messages/ReviewTourBundle.properties`.
 
 ## Conventions
-- Tour files: `.claude/review-tours/<id>.json`; review state in `<id>.state.json` (plugin-only, never
+- Tour files: `.review-tours/<id>.json`; review state in `<id>.state.json` (plugin-only, never
   written by Claude). Line ranges are 1-based, inclusive, on the **after** side.
 - Normalise paths to `/` and line endings to LF in core; use `Document` line numbers, never byte offsets.
 - Threading: git/Claude work on `Dispatchers.IO` in the injected project `CoroutineScope`; UI on

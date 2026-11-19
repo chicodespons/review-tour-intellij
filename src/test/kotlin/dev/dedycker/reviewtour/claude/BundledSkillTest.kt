@@ -38,15 +38,12 @@ class BundledSkillTest {
         val fm = frontmatter()
         assertEquals("review-tour", fm["name"])
         assertEquals("true", fm["disable-model-invocation"])
-        assertEquals(
-            listOf(
-                "Read", "Grep", "Glob",
-                "Bash(git diff *)", "Bash(git log *)", "Bash(git show *)", "Bash(git rev-parse *)",
-                "Bash(git merge-base *)", "Bash(git ls-files *)", "Bash(date *)",
-                "Write(.claude/review-tours/**)",
-            ),
-            fm.getValue("allowed-tools").split(", "),
-        )
+        val skillTools = fm.getValue("allowed-tools").split(", ").toSet()
+        // Same tools as the plugin passes on its own runs (which may also edit an invalid tour file).
+        assertEquals(ClaudeCliRunner.TOUR_TOOLS.toSet() - "Edit(.review-tours/**)", skillTools)
+        // Every git command works from Bash and from PowerShell (Claude Code's shell on Windows).
+        skillTools.filter { it.startsWith("Bash(git ") }.forEach { assertTrue(it.replace("Bash(", "PowerShell(") in skillTools, it) }
+        assertTrue(skillTools.none { it.startsWith("Write(") && !it.startsWith("Write(.review-tours/") })
     }
 
     @Test

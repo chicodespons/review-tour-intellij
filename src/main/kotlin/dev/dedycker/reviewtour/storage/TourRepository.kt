@@ -25,7 +25,7 @@ data class TourSummary(
 }
 
 /**
- * Reads and writes tour and state files in `.claude/review-tours/` (technical analysis §3, §8).
+ * Reads and writes tour and state files in `.review-tours/` (technical analysis §3, §8).
  * Plain file I/O; callers run it off the EDT and refresh the VFS when needed.
  */
 class TourRepository(val toursDir: Path) {

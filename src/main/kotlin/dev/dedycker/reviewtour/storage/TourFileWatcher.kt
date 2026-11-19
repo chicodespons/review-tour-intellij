@@ -19,7 +19,7 @@ import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Detects new or changed tour files in `.claude/review-tours/` (FR-05) and offers to open them with a
+ * Detects new or changed tour files in `.review-tours/` (FR-05) and offers to open them with a
  * balloon. Tours the plugin is generating itself are opened directly instead ([suppress]).
  */
 class TourFileWatcher(private val project: Project) : BulkFileListener {

@@ -6,8 +6,11 @@ import com.intellij.openapi.options.ShowSettingsUtil
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.ComboBox
 import com.intellij.openapi.util.Disposer
+import com.intellij.ui.DocumentAdapter
 import com.intellij.ui.SimpleListCellRenderer
 import com.intellij.ui.components.JBCheckBox
+import com.intellij.ui.components.JBLabel
+import com.intellij.util.ui.UIUtil
 import com.intellij.ui.dsl.builder.AlignX
 import com.intellij.ui.dsl.builder.Panel
 import com.intellij.ui.layout.ComponentPredicate
@@ -26,6 +29,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.swing.JButton
 import javax.swing.JComboBox
+import javax.swing.JTextField
+import javax.swing.event.DocumentEvent
 
 /**
  * Scope selector and *Generate tour with Claude* (functional analysis §4). *One commit*, *Several commits*
@@ -46,6 +51,11 @@ class GeneratePanel(private val project: Project, parent: Disposable) {
     private val rangeFirst = editableCombo(form.rangeFirst) { form.rangeFirst = it }
     private val rangeLast = editableCombo(form.rangeLast) { form.rangeLast = it }
     private val baseBranch = editableCombo(form.baseBranch) { form.baseBranch = it }
+    private val branchHint = JBLabel().apply {
+        componentStyle = UIUtil.ComponentStyle.SMALL
+        fontColor = UIUtil.FontColor.BRIGHTER
+    }
+    private var currentBranch: String? = null
     private val includeUncommitted = JBCheckBox(message("generate.includeUncommitted"), form.includeUncommitted).apply {
         addActionListener { form.includeUncommitted = isSelected }
     }
@@ -64,7 +74,27 @@ class GeneratePanel(private val project: Project, parent: Disposable) {
             fill(commit, commits)
             fill(rangeFirst, commits)
             fill(rangeLast, commits)
-            fill(baseBranch, branches)
+            fill(baseBranch, branches.candidates)
+            // Pre-fill the repository's default branch unless the user already picked a usable one.
+            if (rev(baseBranch) !in branches.candidates || rev(baseBranch) == branches.current) {
+                branches.default?.let { baseBranch.editor.item = it; form.baseBranch = it }
+            }
+            currentBranch = branches.current
+            updateBranchHint()
+        }
+        baseBranch.addActionListener { updateBranchHint() }
+        (baseBranch.editor.editorComponent as? JTextField)?.document?.addDocumentListener(object : DocumentAdapter() {
+            override fun textChanged(e: DocumentEvent) = updateBranchHint()
+        })
+    }
+
+    /** Spells out what *compare with* means, e.g. "Everything committed on feature/x since it branched off main." */
+    private fun updateBranchHint() {
+        val base = rev(baseBranch)
+        branchHint.text = when {
+            base.isEmpty() -> ""
+            base == currentBranch -> message("generate.branchHint.sameBranch", base)
+            else -> message("generate.branchHint", currentBranch ?: "HEAD", base)
         }
     }
 
@@ -74,6 +104,7 @@ class GeneratePanel(private val project: Project, parent: Disposable) {
         row(message("generate.rangeFirst")) { cell(rangeFirst).align(AlignX.FILL) }.visibleIf(choiceIs(ScopeChoice.RANGE))
         row(message("generate.rangeLast")) { cell(rangeLast).align(AlignX.FILL) }.visibleIf(choiceIs(ScopeChoice.RANGE))
         row(message("generate.baseBranch")) { cell(baseBranch).align(AlignX.FILL) }.visibleIf(choiceIs(ScopeChoice.BRANCH))
+        row("") { cell(branchHint) }.visibleIf(choiceIs(ScopeChoice.BRANCH))
         row { cell(includeUncommitted) }.visibleIf(choiceIs(ScopeChoice.BRANCH))
         row { cell(generateButton).align(AlignX.FILL) }
         row { comment(message("start.slashHint")) }
@@ -116,8 +147,24 @@ class GeneratePanel(private val project: Project, parent: Disposable) {
     private fun recentCommits(): List<String> = ReviewTourService.getInstance(project).git()
         ?.run(GitCommand.LOG, listOf("--format=%h %s", "-30"))?.takeIf { it.success }?.stdout.orEmpty()
 
-    private fun branches(): List<String> = ReviewTourService.getInstance(project).git()
-        ?.run(GitCommand.BRANCH, listOf("--format=%(refname:short)"))?.takeIf { it.success }?.stdout.orEmpty()
+    /** Base-branch candidates: local branches except the current one, plus the default branch. */
+    private class Branches(val current: String?, val candidates: List<String>, val default: String?)
+
+    private fun branches(): Branches {
+        val git = ReviewTourService.getInstance(project).git() ?: return Branches(null, emptyList(), null)
+        fun firstLine(command: GitCommand, vararg args: String) =
+            git.run(command, args.toList()).takeIf { it.success }?.stdout?.firstOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+
+        val current = firstLine(GitCommand.REV_PARSE, "--abbrev-ref", "HEAD")?.takeIf { it != "HEAD" }
+        val local = git.run(GitCommand.BRANCH, listOf("--format=%(refname:short)")).takeIf { it.success }?.stdout.orEmpty()
+            .map { it.trim() }.filter { it.isNotEmpty() && it != current }
+        // origin/HEAD → "origin/develop"; else the first of the usual names that exists locally.
+        val remoteDefault = firstLine(GitCommand.REV_PARSE, "--abbrev-ref", "origin/HEAD")?.takeIf { it != "origin/HEAD" }
+        val default = remoteDefault?.removePrefix("origin/")?.takeIf { it in local } ?: remoteDefault
+            ?: listOf("main", "master", "develop").firstOrNull { it in local }
+        val candidates = (listOfNotNull(default) + local).distinct()
+        return Branches(current, candidates, default)
+    }
 
     private fun label(choice: ScopeChoice?): String = when (choice) {
         ScopeChoice.UNCOMMITTED -> message("generate.choice.uncommitted")

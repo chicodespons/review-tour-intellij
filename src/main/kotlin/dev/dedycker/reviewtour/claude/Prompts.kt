@@ -81,11 +81,11 @@ object Prompts {
     fun fixTourPrompt(tourFile: String, errors: List<String>): String = buildString {
         append("The review tour you wrote to ").append(tourFile).append(" does not pass validation:\n\n")
         errors.forEach { append("- ").append(it).append('\n') }
-        append("\nFix the tour file so it matches the code and the schema in .claude/review-tours/schema.json. ")
+        append("\nFix the tour file so it matches the code and the schema in .review-tours/schema.json. ")
         append("Only edit the tour file; never edit code. Reply with one line: the tour path and the step count.\n")
     }
 
-    /** Extracts the tour path from Claude's one-line reply, e.g. `.claude/review-tours/2026-…-x.json (9 steps)`. */
+    /** Extracts the tour path from Claude's one-line reply, e.g. `.review-tours/2026-…-x.json (9 steps)`. */
     fun tourPathFromReply(reply: String?): String? =
-        reply?.let { Regex("""(\.claude/review-tours/[^\s`'"()]+\.json)""").find(it)?.groupValues?.get(1) }
+        reply?.let { Regex("""(\.review-tours/[^\s`'"()]+\.json)""").find(it)?.groupValues?.get(1) }
 }

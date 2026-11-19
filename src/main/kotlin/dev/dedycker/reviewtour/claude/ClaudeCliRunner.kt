@@ -127,8 +127,17 @@ class ClaudeCliRunner(
         private val GIT_READ_COMMANDS = listOf("git diff *", "git log *", "git show *", "git status *", "git rev-parse *", "git ls-files *")
         private val GIT_READ_COMMANDS_FOR_TOURS = listOf("git diff *", "git log *", "git show *", "git rev-parse *", "git merge-base *", "git ls-files *")
 
-        /** `claude -p "/review-tour <scope>"`: only the skill's allowed tools; nothing may prompt. */
-        val GENERATE_ARGS = listOf("-p", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none")
+        /** A shell command rule for both shell tools: Claude Code on Windows runs commands with PowerShell. */
+        fun shell(command: String): List<String> = listOf("Bash($command)", "PowerShell($command)")
+
+        /** The skill's tools: read code, read-only git, the clock, and writing tour files only. */
+        val TOUR_TOOLS: List<String> = listOf("Read", "Grep", "Glob") +
+            GIT_READ_COMMANDS_FOR_TOURS.flatMap(::shell) +
+            listOf("Bash(date *)", "PowerShell(Get-Date *)", "Write(.review-tours/**)", "Edit(.review-tours/**)")
+
+        /** `claude -p "/review-tour <scope>"`: only the tour tools (explicit, technical analysis §11); nothing may prompt. */
+        val GENERATE_ARGS = listOf("-p", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none",
+            "--allowedTools", TOUR_TOOLS.joinToString(","))
 
         /** Ask Claude: read-only fork of the generation session. */
         fun askArgs(sessionId: String?): List<String> =
@@ -138,7 +147,7 @@ class ClaudeCliRunner(
         /** Send remarks: edits allowed, plus git read commands and the configured build/test commands. */
         fun remarksArgs(sessionId: String?, buildCommands: List<String>): List<String> {
             val tools = listOf("Read", "Grep", "Glob", "Edit", "Write", "MultiEdit") +
-                GIT_READ_COMMANDS.map { "Bash($it)" } + buildCommands.map { "Bash($it)" }
+                GIT_READ_COMMANDS.flatMap(::shell) + buildCommands.flatMap(::shell)
             return listOf("-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
                 "--permission-prompts", "none", "--allowedTools", tools.joinToString(",")) + resume(sessionId, fork = true)
         }
@@ -147,10 +156,6 @@ class ClaudeCliRunner(
         fun continueArgs(sessionId: String, allowedTools: List<String>): List<String> =
             listOf("-p", "--output-format", "stream-json", "--verbose", "--permission-prompts", "none",
                 "--allowedTools", allowedTools.joinToString(",")) + resume(sessionId, fork = false)
-
-        /** The skill's tools, for follow-ups that write a tour file. */
-        val TOUR_TOOLS = listOf("Read", "Grep", "Glob") + GIT_READ_COMMANDS_FOR_TOURS.map { "Bash($it)" } +
-            listOf("Bash(date *)", "Write(.claude/review-tours/**)", "Edit(.claude/review-tours/**)")
 
         private fun resume(sessionId: String?, fork: Boolean): List<String> =
             if (sessionId.isNullOrBlank()) emptyList() else listOf("--resume", sessionId) + if (fork) listOf("--fork-session") else emptyList()

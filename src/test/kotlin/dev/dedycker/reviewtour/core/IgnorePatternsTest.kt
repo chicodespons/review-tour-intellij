@@ -46,8 +46,8 @@ class IgnorePatternsTest {
 
     @ParameterizedTest(name = "{0} ignored={1}")
     @CsvSource(
-        ".claude/review-tours/2026-11-18T1402-a.json, true",
-        "services/orders/.claude/review-tours/x.state.json, true",
+        ".review-tours/2026-11-18T1402-a.json, true",
+        "services/orders/.review-tours/x.state.json, true",
         ".claude/skills/review-tour/SKILL.md, true",
         ".claude/skills/other/SKILL.md, false",
         ".claude/settings.json, false",

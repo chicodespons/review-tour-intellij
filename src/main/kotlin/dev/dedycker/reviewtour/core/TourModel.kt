@@ -7,7 +7,7 @@ import kotlinx.serialization.Serializable
 // Tour file (written by Claude) — technical analysis §3
 // ---------------------------------------------------------------------------------------------
 
-/** One review tour: `.claude/review-tours/<id>.json`. */
+/** One review tour: `.review-tours/<id>.json`. */
 @Serializable
 data class Tour(
     val schemaVersion: Int,
@@ -116,7 +116,7 @@ data class LineRange(val start: Int, val end: Int) {
 // Review state file (written by the plugin only) — technical analysis §8
 // ---------------------------------------------------------------------------------------------
 
-/** Review progress: `.claude/review-tours/<id>.state.json`. */
+/** Review progress: `.review-tours/<id>.state.json`. */
 @Serializable
 data class ReviewState(
     val schemaVersion: Int = 1,

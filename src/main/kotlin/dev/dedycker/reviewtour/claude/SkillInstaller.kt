@@ -36,8 +36,8 @@ data class SkillInstallResult(
  * Installs the bundled `review-tour` skill and the tour JSON schema, and keeps them current:
  * - SKILL.md is written when missing or when the bundled skill version is newer than the installed one;
  *   a file with the same version is left as is, so local tweaks survive.
- * - `.claude/review-tours/schema.json` is owned by the plugin and rewritten whenever it differs.
- * - `.claude/review-tours/` (unless tours are shared) and the project-local skill folder are added to
+ * - `.review-tours/schema.json` is owned by the plugin and rewritten whenever it differs.
+ * - `.review-tours/` (unless tours are shared) and the project-local skill folder are added to
  *   `.git/info/exclude`.
  *
  * @param projectRoot root of the IntelliJ project (where Claude Code runs)
@@ -121,7 +121,7 @@ class SkillInstaller(
     companion object {
         const val SKILL_NAME = "review-tour"
         const val PROJECT_SKILL_DIR = ".claude/skills/$SKILL_NAME"
-        const val TOURS_DIR = ".claude/review-tours"
+        const val TOURS_DIR = ".review-tours"
         const val SCHEMA_FILE = "schema.json"
 
         private val VERSION_MARKER = Regex("""<!--\s*review-tour-skill-version:\s*(\d+)\s*-->""")

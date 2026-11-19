@@ -38,7 +38,7 @@ class IgnorePatterns(val patterns: List<String>) {
         val NONE = IgnorePatterns(emptyList())
 
         /** Files the plugin itself writes; never part of a review, wherever the project sits in the repo. */
-        val PLUGIN_FILES = listOf("**/.claude/review-tours/**", "**/.claude/skills/review-tour/**")
+        val PLUGIN_FILES = listOf("**/.review-tours/**", "**/.claude/skills/review-tour/**")
 
         private fun globToRegex(glob: String): Regex {
             val sb = StringBuilder()

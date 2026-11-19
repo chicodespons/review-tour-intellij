@@ -35,11 +35,11 @@ class SkillInstallerTest {
 
         assertEquals(repo.resolve(".claude/skills/review-tour/SKILL.md"), result.skillFile)
         assertEquals(InstallAction.CREATED, result.skillAction)
-        assertEquals(repo.resolve(".claude/review-tours/schema.json"), result.schemaFile)
+        assertEquals(repo.resolve(".review-tours/schema.json"), result.schemaFile)
         assertEquals(InstallAction.CREATED, result.schemaAction)
         assertEquals(bundle.skill, read(result.skillFile))
         assertEquals(bundle.schema, read(result.schemaFile))
-        assertEquals(listOf("/.claude/review-tours/", "/.claude/skills/review-tour/"), result.excluded)
+        assertEquals(listOf("/.review-tours/", "/.claude/skills/review-tour/"), result.excluded)
     }
 
     @Test
@@ -99,8 +99,8 @@ class SkillInstallerTest {
         val result = installer().install(SkillLocation.USER)
 
         assertEquals(home.resolve(".claude/skills/review-tour/SKILL.md"), result.skillFile)
-        assertEquals(repo.resolve(".claude/review-tours/schema.json"), result.schemaFile)
-        assertEquals(listOf("/.claude/review-tours/"), result.excluded)
+        assertEquals(repo.resolve(".review-tours/schema.json"), result.schemaFile)
+        assertEquals(listOf("/.review-tours/"), result.excluded)
         assertFalse(Files.exists(repo.resolve(".claude/skills")))
     }
 
@@ -113,7 +113,7 @@ class SkillInstallerTest {
     fun `project in a subfolder of the repository gets prefixed entries`() {
         val result = installer(projectRoot = repo.resolve("services/orders")).install()
 
-        assertEquals(listOf("/services/orders/.claude/review-tours/", "/services/orders/.claude/skills/review-tour/"), result.excluded)
+        assertEquals(listOf("/services/orders/.review-tours/", "/services/orders/.claude/skills/review-tour/"), result.excluded)
     }
 
     @Test

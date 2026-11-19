@@ -1,11 +1,11 @@
 ---
 name: review-tour
-description: Builds a review tour of a code change, an ordered walk through the changed code along the execution flow, and writes it to .claude/review-tours/ for the Review Tour IntelliJ plugin. Run it as /review-tour [scope].
+description: Builds a review tour of a code change, an ordered walk through the changed code along the execution flow, and writes it to .review-tours/ for the Review Tour IntelliJ plugin. Run it as /review-tour [scope].
 argument-hint: "[staged | commit <rev> | range <first>..<last> | branch <base> [--include-uncommitted] | snapshot <sha> <parentTourId>]"
-allowed-tools: Read, Grep, Glob, Bash(git diff *), Bash(git log *), Bash(git show *), Bash(git rev-parse *), Bash(git merge-base *), Bash(git ls-files *), Bash(date *), Write(.claude/review-tours/**)
+allowed-tools: Read, Grep, Glob, Bash(git diff *), Bash(git log *), Bash(git show *), Bash(git rev-parse *), Bash(git merge-base *), Bash(git ls-files *), Bash(date *), PowerShell(git diff *), PowerShell(git log *), PowerShell(git show *), PowerShell(git rev-parse *), PowerShell(git merge-base *), PowerShell(git ls-files *), PowerShell(Get-Date *), Write(.review-tours/**)
 disable-model-invocation: true
 ---
-<!-- review-tour-skill-version: 1 -->
+<!-- review-tour-skill-version: 2 -->
 
 # Review tour
 
@@ -16,10 +16,15 @@ flow, from the entry point to the end, so the reviewer reads the caller before t
 You only read code and write the tour file. **Never edit code. Never run anything other than the
 allowed git commands.**
 
+**Run exactly one command per shell call**, e.g. `git diff -M --unified=0 HEAD`. Never chain commands
+with `;`, `&&` or `|`, and never use `$(...)`, redirections or loops: only single `git ...` commands (and
+the one time command below) are allowed, and anything else is refused. On Windows the shell is
+PowerShell; the same git commands work there.
+
 ## 1. Resolve the scope
 
 Parse `$ARGUMENTS` (empty means `uncommitted`). Resolve every revision to a full SHA with
-`git rev-parse --verify <rev>^{commit}`. If the repository has no commits, use the empty tree
+`git rev-parse --verify <rev>^0` (`^0` means "the commit"; avoid `{}` in commands). If the repository has no commits, use the empty tree
 `4b825dc642cb6eb9a060e54bf8d69288fbee4904` as base.
 
 | Argument | scope.type | base | head | Diff to read |
@@ -75,14 +80,16 @@ Order the steps of each flow in execution order, from the entry point to the end
 
 ## 4. Write the tour file
 
-Write `.claude/review-tours/<id>.json` relative to the current working directory (the project folder
+Write `.review-tours/<id>.json` relative to the current working directory (the project folder
 Claude Code runs in, which can be a subfolder of the repository), valid against
-`.claude/review-tours/schema.json` in the same folder. Read the schema if it exists. Paths inside the tour
+`.review-tours/schema.json` in the same folder. Read the schema if it exists. Paths inside the tour
 (`file`) stay relative to the repository root.
 
 - `id`: `<UTC date and time as YYYY-MM-DDTHHMM>-<short-kebab-title>`, e.g. `2026-11-18T1402-pizza-order`.
-  Use `date -u +%Y-%m-%dT%H%M` for the time.
-- `createdAt`: ISO-8601 UTC, e.g. `2026-11-18T14:02:11Z` (`date -u +%Y-%m-%dT%H:%M:%SZ`).
+  Get the time with `date -u +%Y-%m-%dT%H:%M:%SZ` (Bash) or `Get-Date -AsUTC -Format "yyyy-MM-ddTHH:mm:ssZ"`
+  (PowerShell 7). If `-AsUTC` is not supported, run `Get-Date -Format o` and convert the local time with
+  its offset to UTC yourself.
+- `createdAt`: ISO-8601 UTC, e.g. `2026-11-18T14:02:11Z` (same time command as above).
 - `generator`: `{ "agent": "claude-code", "sessionId": "${CLAUDE_SESSION_ID}" }`.
 - `repository`: `{ "root": "<git rev-parse --show-toplevel>", "branch": "<current branch, omit when detached>" }`.
 - All text in **English**, short and concrete. Never copy code into the tour; the plugin shows the code.
@@ -137,4 +144,4 @@ range, every range lies inside its file, change steps have `what` and `why`, con
 ## 5. Reply
 
 Reply with exactly one line: the tour path and the step count, e.g.
-`.claude/review-tours/2026-11-18T1402-pizza-order.json (9 steps)`.
+`.review-tours/2026-11-18T1402-pizza-order.json (9 steps)`.
