@@ -89,6 +89,10 @@ class GitRunner(private val project: Project, val root: Path) {
      * Runs [block] with `GIT_INDEX_FILE` pointing to a temporary copy of the index to which all current
      * files (untracked ones included, ignored ones excluded) were added with `git add -A`.
      * The real index, working tree, branches and stash are never touched.
+     *
+     * In a sparse checkout `--sparse` is added: without it git refuses (non-zero exit) to add untracked
+     * files outside the sparse-checkout patterns. Tracked files outside the patterns keep their
+     * skip-worktree bit, so they are not seen as deleted. Needs git 2.34 or later.
      */
     fun <T> withWorktreeIndex(block: (env: Map<String, String>) -> T): T {
         val realIndex = gitPath("index")
@@ -97,10 +101,17 @@ class GitRunner(private val project: Project, val root: Path) {
         try {
             if (Files.exists(realIndex)) Files.copy(realIndex, tempIndex)
             val env = mapOf("GIT_INDEX_FILE" to toGitPath(tempIndex))
-            runOrThrow(GitCommand.ADD, listOf("-A"), env)
+            val addArgs = if (isSparseCheckout()) listOf("-A", "--sparse") else listOf("-A")
+            runOrThrow(GitCommand.ADD, addArgs, env)
             return block(env)
         } finally {
             dir.toFile().deleteRecursively()
         }
+    }
+
+    /** `core.sparseCheckout` is true (unset or invalid counts as false). */
+    fun isSparseCheckout(): Boolean {
+        val out = run(GitCommand.CONFIG, listOf("--bool", "core.sparseCheckout"))
+        return out.success && out.stdout.firstOrNull()?.trim() == "true"
     }
 }

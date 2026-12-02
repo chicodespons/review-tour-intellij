@@ -49,6 +49,23 @@ class SnapshotServiceTest : GitTestCase() {
         )
     }
 
+    fun testSnapshotInSparseCheckoutWithUntrackedFilesOutsideThePatterns() {
+        val head = repo.write("in/A.kt", numbered(5)).write("out/B.kt", "b\n").commit("first")
+        repo.git("sparse-checkout", "set", "--no-cone", "/in/")
+        assertFalse("out/B.kt must be removed by the sparse checkout", java.nio.file.Files.exists(repo.root.resolve("out/B.kt")))
+        repo.write("in/A.kt", numbered(5).replace("line2", "edited2"))
+        repo.write("out/Local.cmd", "local\n") // untracked, outside the sparse-checkout patterns
+        val statusBefore = repo.git("status", "--porcelain")
+
+        val sha = snapshots.createSnapshot()
+
+        // B.kt is not on disk but not treated as deleted; the untracked file outside the patterns is included
+        assertEquals(setOf("in/A.kt", "out/B.kt", "out/Local.cmd"), repo.git("ls-tree", "-r", "--name-only", sha).lines().toSet())
+        assertEquals("b", repo.git("show", "$sha:out/B.kt"))
+        assertEquals(head, repo.git("rev-parse", "$sha^"))
+        assertEquals(statusBefore, repo.git("status", "--porcelain"))
+    }
+
     fun testSnapshotInRepositoryWithoutCommits() {
         repo.write("A.kt", "a\n")
         val sha = snapshots.createSnapshot()
