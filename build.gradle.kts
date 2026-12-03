@@ -17,7 +17,7 @@ kotlin {
 dependencies {
     // kotlinx.serialization runtime is bundled with the IntelliJ Platform; only the compiler plugin is applied here.
 
-    testImplementation(platform("org.junit:junit-bom:5.13.4"))
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.vintage:junit-vintage-engine")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
